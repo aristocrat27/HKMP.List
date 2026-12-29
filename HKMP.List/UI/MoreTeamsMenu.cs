@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using HKMP.List.Shared;
 using Modding;
 using Modding.Menu;
 using Modding.Menu.Config;
@@ -11,24 +12,22 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 namespace HKMP.List.UI
 {
-    internal static class ListRoundsIntegration
+    internal static class MoreTeamsMenu
     {
         private static Hook _settingsDataHook;
         private static Hook _nativeSettingsButtonHook;
-        private static IMenuMod _roundsMenuMod;
+        private static IMod _menuMod;
         private static List<IMenuMod.MenuEntry> _entries =
             new List<IMenuMod.MenuEntry>();
 
         private static string _nativeSettingsButtonName;
         private static float _nextProbeTime;
 
-        public static event Action AvailabilityChanged;
-
         public static bool IsAvailable
         {
             get
             {
-                return _roundsMenuMod != null;
+                return _menuMod != null;
             }
         }
 
@@ -59,41 +58,40 @@ namespace HKMP.List.UI
 
             _nextProbeTime = Time.unscaledTime + (IsAvailable ? 1.5f : 2f);
 
-            IMenuMod rounds;
+            IMod moreTeams;
             try
             {
-                rounds = FindRoundsMenuMod();
+                moreTeams = FindMoreTeams();
             }
             catch (Exception exception)
             {
                 Debug.LogWarning(
-                    "HKMP.List: could not locate HKMP.Rounds: " + exception.Message);
+                    "HKMP.List: could not locate HKMP.MoreTeams: " + exception.Message);
                 return;
             }
 
-            if (rounds == null)
+            if (moreTeams == null)
             {
-                if (_roundsMenuMod != null)
+                if (_menuMod != null)
                 {
                     ResetIntegration();
-                    RaiseAvailabilityChanged();
                 }
                 return;
             }
 
-            if (_roundsMenuMod != null && !ReferenceEquals(rounds, _roundsMenuMod))
+            if (_menuMod != null && !ReferenceEquals(moreTeams, _menuMod))
             {
                 ResetIntegration();
             }
 
-            if (!ReferenceEquals(rounds, _roundsMenuMod) ||
-                _entries == null || _entries.Count == 0)
+            if (!ReferenceEquals(moreTeams, _menuMod) ||
+                _entries.Count == 0)
             {
-                TryAttach(rounds);
+                TryAttach(moreTeams);
                 return;
             }
 
-            InstallMissingHooks(rounds);
+            InstallMissingHooks(moreTeams);
 
             if (_nativeSettingsButtonHook == null)
             {
@@ -101,9 +99,9 @@ namespace HKMP.List.UI
             }
         }
 
-        private static void TryAttach(IMenuMod rounds)
+        private static void TryAttach(IMod moreTeams)
         {
-            if (rounds == null)
+            if (moreTeams == null)
             {
                 return;
             }
@@ -111,45 +109,40 @@ namespace HKMP.List.UI
             List<IMenuMod.MenuEntry> entries;
             try
             {
-                entries = rounds.GetMenuData(null) ?? new List<IMenuMod.MenuEntry>();
+                if (!(moreTeams is IMenuMod menu)) return;
+                entries = menu.GetMenuData(null);
+                if (entries == null || entries.Count == 0) return;
             }
             catch (Exception exception)
             {
                 Debug.LogWarning(
-                    "HKMP.List: GetMenuData failed for HKMP.Rounds: " + exception.Message);
+                    "HKMP.List: GetMenuData failed for HKMP.MoreTeams: " + exception.Message);
                 _nextProbeTime = Time.unscaledTime + 3f;
                 return;
             }
 
-            bool wasAvailable = IsAvailable;
-            bool hadEntries = _entries != null && _entries.Count > 0;
-            _roundsMenuMod = rounds;
+            _menuMod = moreTeams;
             _entries = new List<IMenuMod.MenuEntry>(entries);
-            _nativeSettingsButtonName = rounds.GetName() + "_Settings";
+            _nativeSettingsButtonName = moreTeams.GetName() + "_Settings";
 
-            InstallMissingHooks(rounds);
+            InstallMissingHooks(moreTeams);
             HideExistingNativeSettingsButton();
-
-            if (!wasAvailable || (!hadEntries && _entries.Count > 0))
-            {
-                RaiseAvailabilityChanged();
-            }
 
             _nextProbeTime = Time.unscaledTime + (_entries.Count > 0 ? 1.5f : 2f);
         }
 
-        private static void InstallMissingHooks(IMenuMod rounds)
+        private static void InstallMissingHooks(IMod moreTeams)
         {
-            if (rounds == null)
+            if (moreTeams == null)
             {
                 return;
             }
 
-            if (_settingsDataHook == null && _entries != null && _entries.Count > 0)
+            if (moreTeams is IMenuMod && _settingsDataHook == null && _entries != null && _entries.Count > 0)
             {
                 try
                 {
-                    MethodInfo dataMethod = FindSettingsDataMethod(rounds.GetType());
+                    MethodInfo dataMethod = FindSettingsDataMethod(moreTeams.GetType());
                     if (dataMethod != null)
                     {
                         _settingsDataHook = CreateSettingsMenuHook(dataMethod);
@@ -157,13 +150,13 @@ namespace HKMP.List.UI
                     else
                     {
                         Debug.LogWarning(
-                            "HKMP.List: could not hook HKMP.Rounds.GetMenuData; native settings may remain visible, but the List tab is available.");
+                            "HKMP.List: could not hook HKMP.MoreTeams.GetMenuData; native settings may remain visible, but the List tab is available.");
                     }
                 }
                 catch (Exception exception)
                 {
                     Debug.LogWarning(
-                        "HKMP.List: could not suppress HKMP.Rounds menu data: " + exception.Message);
+                        "HKMP.List: could not suppress HKMP.MoreTeams menu data: " + exception.Message);
                 }
             }
 
@@ -176,7 +169,7 @@ namespace HKMP.List.UI
                 catch (Exception exception)
                 {
                     Debug.LogWarning(
-                        "HKMP.List: native HKMP.Rounds button hook unavailable; the existing row will be hidden when found: " + exception.Message);
+                        "HKMP.List: native HKMP.MoreTeams button hook unavailable; the existing row will be hidden when found: " + exception.Message);
                 }
             }
         }
@@ -188,7 +181,7 @@ namespace HKMP.List.UI
 
             _settingsDataHook = null;
             _nativeSettingsButtonHook = null;
-            _roundsMenuMod = null;
+            _menuMod = null;
             _entries = new List<IMenuMod.MenuEntry>();
             _nativeSettingsButtonName = null;
             _nextProbeTime = Time.unscaledTime + 2f;
@@ -197,45 +190,10 @@ namespace HKMP.List.UI
             DisposeHook(buttonHook);
         }
 
-        private static IMenuMod FindRoundsMenuMod()
+        private static IMod FindMoreTeams()
         {
-            const string expectedAssemblyName = "HKMP.Rounds";
-
-            foreach (IMod mod in ModHooks.GetAllMods(true))
-            {
-                if (mod == null)
-                    continue;
-
-                try
-                {
-                    Assembly assembly = mod.GetType().Assembly;
-                    AssemblyName assemblyName = assembly.GetName();
-
-                    if (!string.Equals(
-                            assemblyName.Name,
-                            expectedAssemblyName,
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    IMenuMod menuMod = mod as IMenuMod;
-                    if (menuMod != null)
-                        return menuMod;
-
-                    Debug.LogWarning(
-                        "HKMP.List: found the HKMP.Rounds assembly, but its main mod type does not implement IMenuMod.");
-                    return null;
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogWarning(
-                        "HKMP.List: failed to inspect a loaded mod while locating HKMP.Rounds: " +
-                        exception.Message);
-                }
-            }
-
-            return null;
+            IMod mod = ModHooks.GetMod(ListMoreTeamsBridge.ModName, onlyEnabled: true);
+            return mod is IMenuMod ? mod : null;
         }
 
         private static MethodInfo FindSettingsDataMethod(Type type)
@@ -315,7 +273,7 @@ namespace HKMP.List.UI
                 returnType);
 
             DynamicMethod detourMethod = new DynamicMethod(
-                "HKMPListSuppressRoundsNativeSettingsData",
+                "HKMPListSuppressMoreTeamsNativeSettingsData",
                 returnType,
                 new[]
                 {
@@ -323,7 +281,7 @@ namespace HKMP.List.UI
                     targetType,
                     entryType
                 },
-                typeof(ListRoundsIntegration).Module,
+                typeof(MoreTeamsMenu).Module,
                 true);
 
             ILGenerator il = detourMethod.GetILGenerator();
@@ -333,7 +291,7 @@ namespace HKMP.List.UI
             if (listConstructor == null)
             {
                 throw new InvalidOperationException(
-                    "HKMP.Rounds menu list has no parameterless constructor.");
+                    "HKMP.MoreTeams menu list has no parameterless constructor.");
             }
 
             il.Emit(OpCodes.Newobj, listConstructor);
@@ -347,15 +305,8 @@ namespace HKMP.List.UI
 
         private static Hook CreateNativeSettingsButtonHook()
         {
-            Type buttonContentType = FindMenuButtonContentType();
-            if (buttonContentType == null)
-            {
-                throw new MissingMemberException(
-                    "Modding.Menu.MenuButtonContent was not found in the loaded Modding API assemblies.");
-            }
-
             MethodInfo target = null;
-            MethodInfo[] methods = buttonContentType.GetMethods(
+            MethodInfo[] methods = typeof(MenuButtonContent).GetMethods(
                 BindingFlags.Public | BindingFlags.Static);
 
             foreach (MethodInfo method in methods)
@@ -390,38 +341,6 @@ namespace HKMP.List.UI
 
             AddMenuButtonDetour detour = SuppressNativeSettingsButton;
             return new Hook(target, detour);
-        }
-
-        private static Type FindMenuButtonContentType()
-        {
-            Type type = typeof(ContentArea).Assembly.GetType(
-                "Modding.Menu.MenuButtonContent",
-                false);
-
-            if (type != null)
-                return type;
-
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            foreach (Assembly assembly in assemblies)
-            {
-                if (assembly == null)
-                    continue;
-
-                try
-                {
-                    type = assembly.GetType(
-                        "Modding.Menu.MenuButtonContent",
-                        false);
-
-                    if (type != null)
-                        return type;
-                }
-                catch
-                {
-                }
-            }
-
-            return null;
         }
 
         private static ContentArea SuppressNativeSettingsButton(
@@ -525,7 +444,7 @@ namespace HKMP.List.UI
             catch (Exception exception)
             {
                 Debug.LogWarning(
-                    "HKMP.List: could not hide an already-created HKMP.Rounds settings button: " +
+                    "HKMP.List: could not hide an already-created HKMP.MoreTeams settings button: " +
                     exception.Message);
             }
         }
@@ -542,19 +461,19 @@ namespace HKMP.List.UI
                 return true;
             }
 
-            IMenuMod rounds = _roundsMenuMod;
-            if (rounds == null)
+            IMod moreTeams = _menuMod;
+            if (moreTeams == null)
                 return false;
 
             if (string.Equals(
                     name,
-                    rounds.GetType().Name + "_Settings",
+                    moreTeams.GetType().Name + "_Settings",
                     StringComparison.Ordinal))
             {
                 return true;
             }
 
-            string assemblyName = rounds.GetType().Assembly.GetName().Name;
+            string assemblyName = moreTeams.GetType().Assembly.GetName().Name;
             return !string.IsNullOrEmpty(assemblyName) &&
                 string.Equals(
                     name,
@@ -819,39 +738,15 @@ namespace HKMP.List.UI
             catch (Exception exception)
             {
                 Debug.LogWarning(
-                    "HKMP.List: failed to remove a HKMP.Rounds integration hook: " +
+                    "HKMP.List: failed to remove a HKMP.MoreTeams integration hook: " +
                     exception.Message);
             }
         }
 
         public static void Dispose()
         {
-            bool wasAvailable = IsAvailable;
             ResetIntegration();
             _nextProbeTime = 0f;
-
-            if (wasAvailable)
-            {
-                RaiseAvailabilityChanged();
-            }
-        }
-
-        private static void RaiseAvailabilityChanged()
-        {
-            Action changed = AvailabilityChanged;
-            if (changed == null)
-                return;
-
-            try
-            {
-                changed();
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning(
-                    "HKMP.List: a listener failed while updating HKMP.Rounds integration UI: " +
-                    exception.Message);
-            }
         }
     }
 }

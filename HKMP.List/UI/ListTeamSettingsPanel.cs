@@ -1,3 +1,4 @@
+using static HKMP.List.UI.Chrome;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -101,15 +102,16 @@ namespace HKMP.List.UI
 
             AddInfoRow(
                 !connected
-                    ? "Connect to an HKMP host to see live team data."
+                    ? T("Connect to an HKMP host to see live team data.")
                     : !teamsEnabled
-                        ? "Teams are disabled by the host. Current team and skin status remain visible."
-                        : "Team membership can be locked by the host or an administrator with team-management permission.",
+                        ? T("Teams are disabled by the host. Current team and skin status remain visible.")
+                        : T("Team membership can be locked by the host or an administrator with team-management permission."),
                 42f);
 
             CreateTeamChangesLockControl(state, connected, canManageAllLeaders);
             CreateMoreTeamsSettingsControls(connected, canManageAllLeaders);
 
+            var teamList = SettingList(_content);
             foreach (Team team in ListMoreTeamsBridge.GetPlayableTeams())
             {
                 TeamSettingsEntryData entry = snapshots.FirstOrDefault(
@@ -138,6 +140,7 @@ namespace HKMP.List.UI
                     ListMoreTeamsBridge.IsCustomTeam((int)team);
 
                 CreateTeamCard(
+                    teamList,
                     entry,
                     teamPlayers,
                     canManageAppearance,
@@ -147,10 +150,7 @@ namespace HKMP.List.UI
 
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-            if (_scroll != null)
-            {
-                _scroll.verticalNormalizedPosition = 1f;
-            }
+
         }
 
         private void EnsureCreated(Transform parent)
@@ -164,30 +164,15 @@ namespace HKMP.List.UI
             _root = rootObject.GetComponent<RectTransform>();
             _root.anchorMin = Vector2.zero;
             _root.anchorMax = Vector2.one;
-            _root.offsetMin = new Vector2(8f, 8f);
-            _root.offsetMax = new Vector2(-8f, -48f);
-
-            Image background = rootObject.AddComponent<Image>();
-            background.sprite = ListUiFactory.WhiteSprite;
-            background.color = new Color(0.045f, 0.045f, 0.058f, 1f);
-            background.raycastTarget = true;
-
-            Text heading = ListUiFactory.CreateText(
-                _root, "TeamsHeading", "TEAMS", 21,
-                new Color(0.83f, 0.83f, 0.90f, 1f));
-            RectTransform headingRect = heading.rectTransform;
-            headingRect.anchorMin = new Vector2(0f, 1f);
-            headingRect.anchorMax = new Vector2(0f, 1f);
-            headingRect.pivot = new Vector2(0f, 1f);
-            headingRect.sizeDelta = new Vector2(170f, 32f);
-            headingRect.anchoredPosition = new Vector2(10f, -4f);
+            _root.offsetMin = Vector2.zero;
+            _root.offsetMax = Vector2.zero;
 
             GameObject scrollObject = ListUiFactory.CreateObject(_root, "TeamsScroll");
             RectTransform viewport = scrollObject.GetComponent<RectTransform>();
             viewport.anchorMin = Vector2.zero;
             viewport.anchorMax = Vector2.one;
             viewport.offsetMin = new Vector2(2f, 4f);
-            viewport.offsetMax = new Vector2(-2f, -38f);
+            viewport.offsetMax = new Vector2(-2f, -2f);
 
             Image viewportImage = scrollObject.AddComponent<Image>();
             viewportImage.sprite = ListUiFactory.WhiteSprite;
@@ -222,6 +207,7 @@ namespace HKMP.List.UI
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             _scroll.content = _content;
+            Chrome.ScrollbarFor(_scroll);
             _root.gameObject.SetActive(false);
         }
 
@@ -234,18 +220,21 @@ namespace HKMP.List.UI
                 return;
             }
 
-            AddInfoRow("MORE TEAMS  ·  HOST SETTINGS", 28f);
+            AddInfoRow(T("More Teams   ·   Host settings"), 28f);
+            var rules = SettingList(_content);
             bool canToggle = connected && canManageAllTeams &&
                 _addon != null && _addon.IsConnected;
 
             CreateMoreTeamsToggle(
-                "Allow players to create teams",
+                rules,
+                T("Allow players to create teams"),
                 ListMoreTeamsBridge.AllowPlayerCreation,
                 canToggle,
                 ListMoreTeamsBridge.SetPlayerCreationEnabled);
 
             CreateMoreTeamsToggle(
-                "Team creators become team leaders",
+                rules,
+                T("Team creators become team leaders"),
                 ListMoreTeamsBridge.CreatorsBecomeLeaders,
                 canToggle,
                 ListMoreTeamsBridge.SetCreatorsBecomeLeaders);
@@ -254,7 +243,7 @@ namespace HKMP.List.UI
             {
                 AddCardText(
                     _content,
-                    "Host or administrator permission required: Manage teams.",
+                    T("Host or administrator permission required: Manage teams."),
                     11,
                     new Color(0.68f, 0.68f, 0.74f, 1f),
                     20f);
@@ -262,160 +251,28 @@ namespace HKMP.List.UI
         }
 
         private void CreateMoreTeamsToggle(
+            Transform parent,
             string caption,
             bool enabled,
             bool canToggle,
             Action<bool> setter)
         {
-            GameObject row = ListUiFactory.CreateObject(_content, "MoreTeamsToggleRow");
-            ListUiFactory.AddLayoutElement(row, 0f, 34f);
-
-            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = 8f;
-            layout.padding = new RectOffset(5, 5, 2, 2);
-            layout.childAlignment = TextAnchor.MiddleLeft;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = false;
-            layout.childForceExpandHeight = true;
-
-            Text label = ListUiFactory.CreateText(
-                row.transform,
-                "MoreTeamsToggleLabel",
-                caption,
-                13,
-                Color.white);
-            LayoutElement labelLayout = label.gameObject.AddComponent<LayoutElement>();
-            labelLayout.flexibleWidth = 1f;
-            labelLayout.minWidth = 190f;
-
-            Button button = ListUiFactory.CreateButton(
-                row.transform,
-                "MoreTeamsToggleState",
-                enabled ? "ON" : "OFF",
-                delegate
-                {
-                    if (canToggle && setter != null)
-                    {
-                        setter(!enabled);
-                        RequestRefresh();
-                    }
-                },
-                12);
-            ListUiFactory.AddLayoutElement(button.gameObject, 78f, 27f);
-            button.interactable = canToggle;
-
-            Image background = button.targetGraphic as Image;
-            if (background != null)
+            Chrome.Setting(parent,caption,enabled,canToggle && setter != null,()=>
             {
-                background.color = enabled
-                    ? new Color(0.18f, 0.48f, 0.30f, 1f)
-                    : new Color(0.16f, 0.16f, 0.19f, 1f);
-            }
-
-            ColorBlock colors = button.colors;
-            colors.normalColor = enabled
-                ? new Color(0.18f, 0.48f, 0.30f, 1f)
-                : new Color(0.16f, 0.16f, 0.19f, 1f);
-            colors.highlightedColor = new Color(0.28f, 0.56f, 0.38f, 1f);
-            colors.pressedColor = new Color(0.10f, 0.34f, 0.20f, 1f);
-            colors.disabledColor = new Color(0.10f, 0.10f, 0.12f, 0.55f);
-            colors.colorMultiplier = 1f;
-            button.colors = colors;
+                setter(!enabled);
+                RequestRefresh();
+            });
         }
 
-        private void CreateTeamChangesLockControl(
-            ListClientState state,
-            bool connected,
-            bool canManageAllTeams)
+        private void CreateTeamChangesLockControl(ListClientState state,bool connected,bool canManageAllTeams)
         {
-            bool locked = state.TeamChangesLocked;
-            bool canToggle = connected && canManageAllTeams &&
-                _addon != null && _addon.IsConnected;
-
-            GameObject row = ListUiFactory.CreateObject(_content, "TeamChangesLockRow");
-            ListUiFactory.AddLayoutElement(row, 0f, 34f);
-
-            HorizontalLayoutGroup rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 8f;
-            rowLayout.padding = new RectOffset(5, 5, 2, 2);
-            rowLayout.childAlignment = TextAnchor.MiddleLeft;
-            rowLayout.childControlWidth = true;
-            rowLayout.childControlHeight = true;
-            rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
-
-            Text label = ListUiFactory.CreateText(
-                row.transform,
-                "TeamChangesLockLabel",
-                "Lock team changes",
-                13,
-                locked
-                    ? new Color(1f, 0.78f, 0.38f, 1f)
-                    : Color.white);
-            LayoutElement labelLayout = label.gameObject.AddComponent<LayoutElement>();
-            labelLayout.flexibleWidth = 1f;
-            labelLayout.minWidth = 190f;
-
-            GameObject stateObject = ListUiFactory.CreateObject(
-                row.transform,
-                "TeamChangesLockState");
-            ListUiFactory.AddLayoutElement(stateObject, 70f, 26f);
-
-            Image background = ListUiFactory.CreateImage(
-                stateObject.transform,
-                "Background",
-                locked
-                    ? new Color(0.20f, 0.56f, 0.30f, 1f)
-                    : new Color(0.16f, 0.16f, 0.19f, 1f),
-                canToggle);
-            RectTransform backgroundRect = background.rectTransform;
-            backgroundRect.anchorMin = Vector2.zero;
-            backgroundRect.anchorMax = Vector2.one;
-            backgroundRect.offsetMin = Vector2.zero;
-            backgroundRect.offsetMax = Vector2.zero;
-
-            Text stateText = ListUiFactory.CreateText(
-                stateObject.transform,
-                "State",
-                locked ? "ON" : "OFF",
-                12,
-                Color.white,
-                TextAnchor.MiddleCenter);
-            RectTransform stateTextRect = stateText.rectTransform;
-            stateTextRect.anchorMin = Vector2.zero;
-            stateTextRect.anchorMax = Vector2.one;
-            stateTextRect.offsetMin = Vector2.zero;
-            stateTextRect.offsetMax = Vector2.zero;
-
-            if (!canToggle)
-            {
-                return;
-            }
-
-            Button button = stateObject.AddComponent<Button>();
-            button.targetGraphic = background;
-
-            ColorBlock colors = button.colors;
-            colors.normalColor = background.color;
-            colors.highlightedColor = new Color(0.24f, 0.62f, 0.34f, 1f);
-            colors.pressedColor = new Color(0.12f, 0.40f, 0.22f, 1f);
-            colors.selectedColor = colors.normalColor;
-            colors.disabledColor = new Color(0.10f, 0.10f, 0.12f, 0.65f);
-            colors.colorMultiplier = 1f;
-            button.colors = colors;
-
-            button.onClick.AddListener(
-                () =>
-                {
-                    if (_addon != null && _addon.IsConnected)
-                    {
-                        _addon.SetTeamChangesLocked(!locked);
-                    }
-                });
+            var locked = state.TeamChangesLocked;
+            Chrome.Setting(_content,T("Lock team changes"),locked,
+                connected && canManageAllTeams,()=>_addon.SetTeamChangesLocked(!locked));
         }
 
         private void CreateTeamCard(
+            Transform parent,
             TeamSettingsEntryData entry,
             List<ListPlayerView> teamPlayers,
             bool canManageAppearance,
@@ -428,35 +285,18 @@ namespace HKMP.List.UI
                 _expandedLeaderTeams.Remove(team);
             }
 
-            GameObject card = ListUiFactory.CreateObject(_content, "Team_" + team);
-            Image image = card.AddComponent<Image>();
-            image.sprite = ListUiFactory.WhiteSprite;
-            image.color = new Color(0.075f, 0.075f, 0.09f, 0.98f);
-            image.raycastTarget = false;
+            GameObject card = ListUiFactory.CreateObject(parent, "Team_" + team);
 
             VerticalLayoutGroup layout = card.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(9, 9, 7, 7);
+            layout.padding = new RectOffset(12,12,10,10);
             layout.spacing = 3f;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            float cardHeight = canManageLeaders ? 95f : 85f;
-            if (canManageLeaders &&
-                _expandedLeaderTeams.Contains(team) &&
-                teamPlayers.Count > 0)
-            {
-                cardHeight += teamPlayers.Count * 31f + 4f;
-            }
-            if (canManageAppearance)
-            {
-                cardHeight += 32f;
-            }
-            ListUiFactory.AddLayoutElement(card, 0f, cardHeight);
-
             GameObject headingRow = ListUiFactory.CreateObject(card.transform, "TeamHeadingRow");
-            ListUiFactory.AddLayoutElement(headingRow, 0f, 25f);
+            ListUiFactory.AddLayoutElement(headingRow, 0f, 30f);
             HorizontalLayoutGroup headingLayout = headingRow.AddComponent<HorizontalLayoutGroup>();
             headingLayout.spacing = 8f;
             headingLayout.childAlignment = TextAnchor.MiddleLeft;
@@ -466,7 +306,7 @@ namespace HKMP.List.UI
             headingLayout.childForceExpandHeight = true;
 
             Text teamTitle = ListUiFactory.CreateText(
-                headingRow.transform, "TeamTitle", TeamName(team) + " TEAM", 16, TeamColor(team));
+                headingRow.transform, "TeamTitle", TeamName(team), 17, Color.Lerp(TeamColor(team),Color.white,.45f));
             LayoutElement titleLayout = teamTitle.gameObject.AddComponent<LayoutElement>();
             titleLayout.flexibleWidth = 1f;
             titleLayout.preferredHeight = 24f;
@@ -474,11 +314,11 @@ namespace HKMP.List.UI
             Text count = ListUiFactory.CreateText(
                 headingRow.transform,
                 "PlayerCount",
-                teamPlayers.Count + (teamPlayers.Count == 1 ? " player" : " players"),
+                T("Players  ") + teamPlayers.Count,
                 12,
                 new Color(0.85f, 0.85f, 0.89f, 1f),
                 TextAnchor.MiddleRight);
-            ListUiFactory.AddLayoutElement(count.gameObject, 0f, 22f);
+            ListUiFactory.AddLayoutElement(count.gameObject, 118f, 28f);
 
             if (canDeleteTeam)
             {
@@ -486,10 +326,10 @@ namespace HKMP.List.UI
             }
 
             string leader = !entry.HasAssignedLeader
-                ? "Leader: not assigned"
+                ? T("Leader: not assigned")
                 : entry.HasConnectedLeader
-                    ? "Leader: " + SafeName(entry.LeaderUsername) + "  (ID " + entry.LeaderPlayerId + ")"
-                    : "Leader: " + SafeName(entry.LeaderUsername) + "  (offline)";
+                    ? T("Leader: ") + SafeName(entry.LeaderUsername) + "  (ID " + entry.LeaderPlayerId + ")"
+                    : T("Leader: ") + SafeName(entry.LeaderUsername) + T("  (offline)");
 
             if (canManageLeaders)
             {
@@ -501,8 +341,8 @@ namespace HKMP.List.UI
             }
 
             string skinStatus = entry.HasTeamSkin
-                ? "Team skin: " + entry.TeamSkinId + (entry.IsSkinLocked ? "  ·  LOCKED" : "  ·  unlocked")
-                : "Team skin: not configured";
+                ? T("Team skin: ") + entry.TeamSkinId + (entry.IsSkinLocked ? T("  ·  LOCKED") : T("  ·  unlocked"))
+                : T("Team skin: not configured");
             AddCardText(
                 card.transform,
                 skinStatus,
@@ -518,7 +358,7 @@ namespace HKMP.List.UI
             }
             else if (canManageLeaders && teamPlayers.Count == 0)
             {
-                AddCardText(card.transform, "No connected players are on this team.", 11,
+                AddCardText(card.transform, T("No connected players are on this team."), 11,
                     new Color(0.62f, 0.62f, 0.67f, 1f), 17f);
             }
         }
@@ -545,19 +385,6 @@ namespace HKMP.List.UI
             {
                 UnityEngine.Object.Destroy(caption.gameObject);
             }
-
-            Image background = button.targetGraphic as Image;
-            if (background != null)
-            {
-                background.color = new Color(0.22f, 0.075f, 0.085f, 1f);
-            }
-
-            ColorBlock colors = button.colors;
-            colors.normalColor = new Color(0.22f, 0.075f, 0.085f, 1f);
-            colors.highlightedColor = new Color(0.52f, 0.12f, 0.15f, 1f);
-            colors.pressedColor = new Color(0.35f, 0.06f, 0.09f, 1f);
-            colors.colorMultiplier = 1f;
-            button.colors = colors;
 
             Color iconColor = new Color(0.94f, 0.80f, 0.80f, 1f);
             AddTrashIconPart(button.transform, "TrashHandle", iconColor, 7f, 2.5f, 0f, 7f);
@@ -592,7 +419,7 @@ namespace HKMP.List.UI
             string leaderText)
         {
             GameObject row = ListUiFactory.CreateObject(parent, "LeaderControlRow");
-            ListUiFactory.AddLayoutElement(row, 0f, 29f);
+            ListUiFactory.AddLayoutElement(row, 0f, 38f);
             HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = 5f;
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -611,6 +438,7 @@ namespace HKMP.List.UI
             LayoutElement labelLayout = label.gameObject.AddComponent<LayoutElement>();
             labelLayout.flexibleWidth = 1f;
             labelLayout.minWidth = 120f;
+            label.gameObject.AddComponent<SingleLine>();
 
             bool expanded = _expandedLeaderTeams.Contains(entry.Team);
             if (candidates.Count > 0)
@@ -618,7 +446,7 @@ namespace HKMP.List.UI
                 Button choose = ListUiFactory.CreateButton(
                     row.transform,
                     "ToggleLeaderCandidates",
-                    expanded ? "▲" : "▼",
+                    expanded ? "−" : "+",
                     delegate
                     {
                         if (!_expandedLeaderTeams.Add(entry.Team))
@@ -643,7 +471,7 @@ namespace HKMP.List.UI
                 Button remove = ListUiFactory.CreateButton(
                     row.transform,
                     "RemoveLeader",
-                    "Remove",
+                    T("Remove"),
                     delegate
                     {
                         _addon.RemoveTeamLeader(entry.Team);
@@ -651,12 +479,12 @@ namespace HKMP.List.UI
                         RequestRefresh();
                     },
                     10);
-                ListUiFactory.AddLayoutElement(remove.gameObject, 72f, 27f);
+                ListUiFactory.AddLayoutElement(remove.gameObject, 90f, 27f);
                 LayoutElement removeLayout = remove.GetComponent<LayoutElement>();
                 if (removeLayout != null)
                 {
-                    removeLayout.minWidth = 72f;
-                    removeLayout.preferredWidth = 72f;
+                    removeLayout.minWidth = 90f;
+                    removeLayout.preferredWidth = 90f;
                 }
             }
 
@@ -667,37 +495,33 @@ namespace HKMP.List.UI
 
             if (candidates.Count == 0)
             {
-                AddCardText(parent, "No connected players can be appointed.", 11,
+                AddCardText(parent, T("No connected players can be appointed."), 11,
                     new Color(0.70f, 0.70f, 0.74f, 1f), 18f);
                 return;
             }
 
-            GameObject list = ListUiFactory.CreateObject(parent, "LeaderCandidates");
-            ListUiFactory.AddLayoutElement(list, 0f, candidates.Count * 31f + 4f);
-            VerticalLayoutGroup candidatesLayout = list.AddComponent<VerticalLayoutGroup>();
-            candidatesLayout.spacing = 3f;
-            candidatesLayout.padding = new RectOffset(4, 4, 2, 2);
-            candidatesLayout.childControlHeight = true;
-            candidatesLayout.childControlWidth = true;
-            candidatesLayout.childForceExpandHeight = false;
-            candidatesLayout.childForceExpandWidth = true;
-
+            var list = ActionRow.Create(parent);
+            list.name = "LeaderCandidates";
+            var duplicates = new HashSet<string>(candidates.GroupBy(p => SafeName(p.Username),StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1).Select(group => group.Key),StringComparer.OrdinalIgnoreCase);
             foreach (ListPlayerView candidate in candidates)
             {
                 ListPlayerView captured = candidate;
                 bool current = entry.HasConnectedLeader && entry.LeaderPlayerId == captured.Id;
+                string nickname = SafeName(captured.Username);
                 Button candidateButton = ListUiFactory.CreateButton(
                     list.transform,
                     "LeaderCandidate_" + captured.Id,
-                    (current ? "✓  " : "    ") + SafeName(captured.Username) + "  ·  ID " + captured.Id,
+                    nickname + (duplicates.Contains(nickname) ? "  ·  " + captured.Id : ""),
                     delegate
                     {
                         _addon.AssignTeamLeader(captured.Id);
                         _expandedLeaderTeams.Remove(entry.Team);
                         RequestRefresh();
                     },
-                    11);
-                ListUiFactory.AddLayoutElement(candidateButton.gameObject, 0f, 28f);
+                    15);
+                Chrome.Style(candidateButton,current);
+                if (current) candidateButton.GetComponentInChildren<Text>().color = Chrome.Gold;
                 candidateButton.interactable = !current;
             }
         }
@@ -707,7 +531,7 @@ namespace HKMP.List.UI
             TeamSettingsEntryData entry)
         {
             GameObject controls = ListUiFactory.CreateObject(parent, "AppearanceControls");
-            ListUiFactory.AddLayoutElement(controls, 0f, 31f);
+            ListUiFactory.AddLayoutElement(controls, 0f, 38f);
             HorizontalLayoutGroup layout = controls.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = 6f;
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -720,17 +544,17 @@ namespace HKMP.List.UI
                 controls.transform,
                 "TeamSkinId",
                 entry.HasTeamSkin ? entry.TeamSkinId.ToString() : string.Empty,
-                "Skin ID",
+                T("Skin ID"),
                 13,
                 null);
             skinInput.characterLimit = 3;
             skinInput.contentType = InputField.ContentType.IntegerNumber;
-            ListUiFactory.AddLayoutElement(skinInput.gameObject, 62f, 29f);
+            ListUiFactory.AddLayoutElement(skinInput.gameObject, 80f, 36f);
 
             Button apply = ListUiFactory.CreateButton(
                 controls.transform,
                 "ApplyTeamSkin",
-                "Apply skin",
+                T("Apply skin"),
                 delegate
                 {
                     byte skinId;
@@ -744,63 +568,30 @@ namespace HKMP.List.UI
                     }
                 },
                 12);
-            ListUiFactory.AddLayoutElement(apply.gameObject, 112f, 29f);
+            ListUiFactory.AddLayoutElement(apply.gameObject, 110f, 36f);
 
             Button lockButton = ListUiFactory.CreateButton(
                 controls.transform,
                 "ToggleTeamSkinLock",
-                entry.IsSkinLocked ? "Unlock skin" : "Lock skin",
+                entry.IsSkinLocked ? T("Unlock skin") : T("Lock skin"),
                 delegate
                 {
                     _addon.SetTeamSkinLocked(entry.Team, !entry.IsSkinLocked);
                 },
                 12);
-            ListUiFactory.AddLayoutElement(lockButton.gameObject, 100f, 29f);
+            ListUiFactory.AddLayoutElement(lockButton.gameObject, 116f, 36f);
             lockButton.interactable = entry.HasTeamSkin || entry.IsSkinLocked;
         }
 
         private void AddInfoRow(string value, float height)
         {
-            GameObject box = ListUiFactory.CreateObject(_content, "TeamInfo");
-            ListUiFactory.AddLayoutElement(box, 0f, height);
-            Image image = box.AddComponent<Image>();
-            image.sprite = ListUiFactory.WhiteSprite;
-            image.color = new Color(0.08f, 0.08f, 0.10f, 0.96f);
-
-            Text text = ListUiFactory.CreateText(
-                box.transform,
-                "Info",
-                value,
-                12,
-                new Color(0.76f, 0.76f, 0.82f, 1f));
-            RectTransform rect = text.rectTransform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(8f, 5f);
-            rect.offsetMax = new Vector2(-8f, -5f);
+            ListUiFactory.CreateText(_content,"Info",value,14,Chrome.Soft);
         }
 
-        private static void AddCardText(
-            Transform parent,
-            string value,
-            int fontSize,
-            Color color,
-            float height)
+        private static void AddCardText(Transform parent,string value,int fontSize,Color color,float height)
         {
-            GameObject row = ListUiFactory.CreateObject(parent, "TextRow");
-            ListUiFactory.AddLayoutElement(row, 0f, height);
-            Text text = ListUiFactory.CreateText(
-                row.transform,
-                "Label",
-                value,
-                fontSize,
-                color,
-                TextAnchor.MiddleLeft);
-            RectTransform rect = text.rectTransform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
+            var text = ListUiFactory.CreateText(parent,"Label",value,14,color);
+            text.gameObject.AddComponent<LayoutElement>().minHeight = 22;
         }
 
         private bool HasFocusedInput()
@@ -886,7 +677,7 @@ namespace HKMP.List.UI
 
         private static string SafeName(string value)
         {
-            return string.IsNullOrWhiteSpace(value) ? "Unknown" : value;
+            return string.IsNullOrWhiteSpace(value) ? T("Unknown player") : value;
         }
 
         private static string TeamName(Team team)
@@ -902,7 +693,7 @@ namespace HKMP.List.UI
                 case Team.Moss: fallback = new Color(0.48f, 0.82f, 0.50f, 1f); break;
                 case Team.Hive: fallback = new Color(1f, 0.62f, 0.27f, 1f); break;
                 case Team.Grimm: fallback = new Color(0.94f, 0.38f, 0.42f, 1f); break;
-                case Team.Lifeblood: fallback = new Color(0.45f, 0.72f, 1f, 1f); break;
+                case Team.Lifeblood: fallback = new Color(0.45f, 0.90f, 1f, 1f); break;
                 default: fallback = Color.white; break;
             }
 

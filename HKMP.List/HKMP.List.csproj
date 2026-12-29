@@ -10,9 +10,8 @@
     <AssemblyTitle>HKMP.List</AssemblyTitle>
     <Product>HKMP.List</Product>
     <Description>A Hollow Knight Mod</Description>
-    <Copyright>Copyright ©  2026</Copyright>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
@@ -27,9 +26,11 @@
 
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ExportDir)/$(TargetName)/" />
     
-    <Copy Condition="'$(DocumentationFile)' != ''" SourceFiles="ReadMe.md;$(TargetPath);$(TargetDir)/$(TargetName).pdb;$(TargetDir)/$(TargetName).xml" DestinationFolder="$(ExportDir)/$(TargetName)/zip/" />
-    <Copy Condition="'$(DocumentationFile)' == ''" SourceFiles="ReadMe.md;$(TargetPath);$(TargetDir)/$(TargetName).pdb" DestinationFolder="$(ExportDir)/$(TargetName)/zip/" />
+    <Copy Condition="'$(DocumentationFile)' != ''" SourceFiles="../README.md;$(TargetPath);$(TargetDir)/$(TargetName).pdb;$(TargetDir)/$(TargetName).xml" DestinationFolder="$(ExportDir)/$(TargetName)/zip/" />
+    <Copy Condition="'$(DocumentationFile)' == ''" SourceFiles="../README.md;$(TargetPath);$(TargetDir)/$(TargetName).pdb" DestinationFolder="$(ExportDir)/$(TargetName)/zip/" />
     
+    <Copy SourceFiles="@(ReadmeBadge)" DestinationFolder="$(ExportDir)/$(TargetName)/zip/docs/badges/" />
+    <Copy SourceFiles="@(ReadmeScreenshot)" DestinationFolder="$(ExportDir)/$(TargetName)/zip/docs/screenshots/" />
     <ZipDirectory SourceDirectory="$(ExportDir)/$(TargetName)/zip/" DestinationFile="$(ExportDir)/$(TargetName)/$(TargetName).zip" />
     <RemoveDir Directories="$(ExportDir)/$(TargetName)/zip/" />
 
@@ -324,7 +325,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include=".gitignore" />
-    <None Include="ReadMe.md" />
-    <None Include="Resources\.gitignore" />
+    <None Include="../README.md" Link="README.md" />
+    <ReadmeBadge Include="../docs/badges/*.svg" />
+    <ReadmeScreenshot Include="../docs/screenshots/*.png" />
+    <EmbeddedResource Include="Resources\Localization.json" LogicalName="HKMP.List.Resources.Localization.json" />
   </ItemGroup>
 </Project>

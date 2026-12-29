@@ -8,9 +8,10 @@ using System.Collections.Generic;
 
 namespace HKMP.List.Client
 {
-    public sealed class ListClientAddon : ClientAddon
+    public sealed partial class ListClientAddon : ClientAddon
     {
         private IClientApi _api;
+        private IClientAddonNetworkReceiver<ListServerPacketId> receiver;
         private IClientAddonNetworkSender<ListClientPacketId> _sender;
         private ListClientState _state;
         private ListSkinPersistence _skinPersistence;
@@ -25,7 +26,7 @@ namespace HKMP.List.Client
             "HKMP.List";
 
         protected override string Version =>
-            "1.1.0.0";
+            ListProtocol.Release;
 
         public override bool NeedsNetwork =>
             true;
@@ -50,6 +51,7 @@ namespace HKMP.List.Client
         public override void Initialize(
             IClientApi clientApi)
         {
+            if (_api != null) return;
             _api = clientApi;
             _state =
                 new ListClientState();
@@ -65,7 +67,7 @@ namespace HKMP.List.Client
                 clientApi.NetClient.GetNetworkSender<ListClientPacketId>(
                     this);
 
-            IClientAddonNetworkReceiver<ListServerPacketId> receiver =
+            receiver =
                 clientApi.NetClient.GetNetworkReceiver<ListServerPacketId>(
                     this,
                     InstantiatePacket);
@@ -122,6 +124,10 @@ namespace HKMP.List.Client
                 ListServerPacketId.AssignLocalTeam,
                 OnTeamAssignment);
 
+            foreach (ListServerPacketId kind in Enum.GetValues(typeof(ListServerPacketId)))
+                if ((int)kind >= 13)
+                    receiver.RegisterPacketHandler<IntegrationPart>(kind, part => QueueFrame(kind, part));
+
             clientApi.ClientManager.ConnectEvent +=
                 OnConnected;
             clientApi.ClientManager.DisconnectEvent +=
@@ -138,6 +144,7 @@ namespace HKMP.List.Client
 
         private void OnConnected()
         {
+            _needSnapshot = true;
             UpdateTeamSelectionAvailability();
 
             if (_skinPersistence != null)
@@ -546,6 +553,7 @@ namespace HKMP.List.Client
                 return;
             }
 
+            if (ListMod.Instance?.Host?.LoadedDefaults == true) return;
             lock (_settingsSubmissionGate)
             {
                 if (_submittedSavedSettingsThisConnection)
@@ -988,6 +996,7 @@ namespace HKMP.List.Client
 
         private void OnDisconnected()
         {
+            ClearIntegrations();
             lock (_settingsSubmissionGate)
             {
                 _submittedSavedSettingsThisConnection = false;
@@ -1004,6 +1013,7 @@ namespace HKMP.List.Client
         private static IPacketData InstantiatePacket(
             ListServerPacketId packetId)
         {
+            if ((int)packetId >= 13) return new PacketDataCollection<IntegrationPart>();
             switch (packetId)
             {
                 case ListServerPacketId.PlayerListBegin:

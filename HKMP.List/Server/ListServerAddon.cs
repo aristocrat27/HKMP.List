@@ -14,9 +14,10 @@ using HKMP.List;
 
 namespace HKMP.List.Server
 {
-    public sealed class ListServerAddon : ServerAddon
+    public sealed partial class ListServerAddon : ServerAddon
     {
         private IServerApi _api;
+        private IServerAddonNetworkReceiver<ListClientPacketId> receiver;
         private IServerAddonNetworkSender<ListServerPacketId> _sender;
         private ListHostNotesStore _notes;
         private ListHostAdminStore _adminStore;
@@ -49,7 +50,7 @@ namespace HKMP.List.Server
             "HKMP.List";
 
         protected override string Version =>
-            "1.1.0.0";
+            ListProtocol.Release;
 
         public override bool NeedsNetwork =>
             true;
@@ -57,6 +58,7 @@ namespace HKMP.List.Server
         public override void Initialize(
             IServerApi serverApi)
         {
+            if (_api != null) return;
             _api = serverApi;
             _sender =
                 serverApi.NetServer.GetNetworkSender<ListServerPacketId>(
@@ -83,7 +85,7 @@ namespace HKMP.List.Server
             _teamStore =
                 new ListHostTeamStore(baseDirectory);
 
-            IServerAddonNetworkReceiver<ListClientPacketId> receiver =
+            receiver =
                 serverApi.NetServer.GetNetworkReceiver<ListClientPacketId>(
                     this,
                     InstantiatePacket);
@@ -123,6 +125,10 @@ namespace HKMP.List.Server
             receiver.RegisterPacketHandler<SkinPreferenceChangedData>(
                 ListClientPacketId.SkinPreferenceChanged,
                 OnSkinPreferenceChanged);
+
+            foreach (ListClientPacketId kind in Enum.GetValues(typeof(ListClientPacketId)))
+                if ((int)kind >= 9)
+                    receiver.RegisterPacketHandler<IntegrationPart>(kind, (player, part) => QueueFrame(player, kind, part));
 
             serverApi.ServerManager.PlayerConnectEvent +=
                 OnPlayerConnect;
@@ -296,6 +302,7 @@ namespace HKMP.List.Server
 
             Synchronize();
 
+            JoinIntegrations(player);
             SendSnapshotTo(
                 player.Id);
 
@@ -318,6 +325,7 @@ namespace HKMP.List.Server
                     _skinPreferences.Remove(player.Id);
                 }
 
+                LeaveIntegrations(player);
                 lock (_teamLockGate)
                 {
                     _lastForcedTeamByPlayer.Remove(player.Id);
@@ -1126,6 +1134,25 @@ namespace HKMP.List.Server
             }
         }
 
+        internal void AppointAdministrator(ushort id, string fingerprint, AdminPermissions permissions)
+        {
+            if (!Started || _adminStore == null || !IsValidFingerprint(fingerprint))
+                throw new InvalidOperationException("Administrator access unavailable");
+            var players = GetCurrentPlayers();
+            var target = players.FirstOrDefault(p => p.Id == id);
+            if (target == null || !string.Equals(ListHostNotesStore.GetAuthorizationFingerprint(target),
+                    fingerprint, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Player left");
+            if (!players.Any(IsLocalHostPlayer) || IsAdminViewer(target) ||
+                players.Any(p => IsLocalHostPlayer(p) && string.Equals(
+                    ListHostNotesStore.GetAuthorizationFingerprint(p),fingerprint,StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Administrator access unavailable");
+            if (!_adminStore.Appoint(fingerprint, permissions))
+                throw new InvalidOperationException("Could not save permissions");
+            Synchronize();
+            RefreshAuthorizationData(GetCurrentPlayers());
+        }
+
         private void HandleAdministratorAccessChange(
             IServerPlayer sender,
             string authorizationFingerprint,
@@ -1187,26 +1214,7 @@ namespace HKMP.List.Server
                 return true;
             }
 
-            string hostUsername;
-
-            if (!TryGetLocalHostUsername(
-                    out hostUsername))
-            {
-                SendAdminResult(
-                    sender.Id,
-                    false,
-                    "HOST_IDENTITY_UNAVAILABLE",
-                    "Moderation was blocked because the host identity could not be verified.");
-
-                return true;
-            }
-
-            bool targetIsHost =
-                string.Equals(
-                    target.Username,
-                    hostUsername,
-                    StringComparison.OrdinalIgnoreCase);
-
+            bool targetIsHost = IsLocalHostPlayer(target);
             bool targetIsSender =
                 sender.Id == target.Id;
 
@@ -1250,13 +1258,14 @@ namespace HKMP.List.Server
                 return true;
             }
 
-            if (!player.IsAuthorized || _adminStore == null)
+            if (_adminStore == null)
             {
                 return false;
             }
 
             string fingerprint = ListHostNotesStore.GetAuthorizationFingerprint(player);
             return !string.IsNullOrWhiteSpace(fingerprint) &&
+                   (player.IsAuthorized || _adminStore.IsListAdministrator(fingerprint)) &&
                    !_adminStore.IsAdminAccessRevoked(fingerprint);
         }
 
@@ -1268,59 +1277,9 @@ namespace HKMP.List.Server
                 return false;
             }
 
-            string hostUsername;
-
-            return
-                TryGetLocalHostUsername(
-                    out hostUsername) &&
-                string.Equals(
-                    player.Username,
-                    hostUsername,
-                    StringComparison.OrdinalIgnoreCase);
+            return Client.HkmpBridge.IsLocalPlayer(player);
         }
 
-        private static bool TryGetLocalHostUsername(
-            out string hostUsername)
-        {
-            hostUsername = null;
-
-            try
-            {
-                HKMP.List.ListMod mod =
-                    HKMP.List.ListMod.Instance;
-
-                if (mod == null ||
-                    mod.ClientAddon == null)
-                {
-                    return false;
-                }
-
-                Hkmp.Api.Client.IClientApi clientApi =
-                    mod.ClientAddon.Api;
-
-                if (clientApi == null ||
-                    clientApi.ClientManager == null)
-                {
-                    return false;
-                }
-
-                string username =
-                    clientApi.ClientManager.Username;
-
-                if (string.IsNullOrWhiteSpace(username))
-                {
-                    return false;
-                }
-
-                hostUsername = username.Trim();
-                return true;
-            }
-            catch
-            {
-                hostUsername = null;
-                return false;
-            }
-        }
 
         private void HandleKick(
             IServerPlayer sender,
@@ -1596,7 +1555,7 @@ namespace HKMP.List.Server
                         bool isTeamLeaderForRequestedTeam =
                             sender.Team == requestedTeam && _teamStore.IsTeamLeader(sender);
                         bool canManageAllTeams = isHost ||
-                            (sender.IsAuthorized && senderPermissions != null &&
+                            (IsAdminViewer(sender) && senderPermissions != null &&
                              senderPermissions.CanManageTeamLeaders);
 
                         if (!canManageAllTeams && !isTeamLeaderForRequestedTeam)
@@ -1662,7 +1621,7 @@ namespace HKMP.List.Server
 
                         AdminPermissions appearancePermissions = GetPermissionsForPlayer(sender);
                         bool mayManage = IsLocalHostPlayer(sender) ||
-                            (sender.IsAuthorized && appearancePermissions != null &&
+                            (IsAdminViewer(sender) && appearancePermissions != null &&
                              appearancePermissions.CanManageTeamLeaders) ||
                             (_teamStore.IsTeamLeader(sender) && sender.Team == data.Team);
                         if (!mayManage)
@@ -1786,7 +1745,7 @@ namespace HKMP.List.Server
                 return;
             }
 
-            if (!canManageAllTeams && (target.IsAuthorized || _teamStore.IsTeamLeader(target)))
+            if (!canManageAllTeams && (target.IsAuthorized || IsAdminViewer(target) || _teamStore.IsTeamLeader(target)))
             {
                 SendAdminResult(sender.Id, false, "TEAM_ASSIGNMENT_DENIED",
                     "A team leader cannot move an administrator or another team leader.");
@@ -2858,7 +2817,8 @@ namespace HKMP.List.Server
             {
                 PlayerId = player.Id,
                 Username = player.Username ?? string.Empty,
-                IsAuthorized = player.IsAuthorized || IsLocalHostPlayer(player),
+                IsAuthorized = player.IsAuthorized || IsLocalHostPlayer(player) ||
+                    _adminStore?.IsListAdministrator(ListHostNotesStore.GetAuthorizationFingerprint(player)) == true,
                 IsAdminEnabled = IsAdminViewer(player),
                 IsHost = IsLocalHostPlayer(player),
                 AuthorizationFingerprint =
@@ -3025,6 +2985,7 @@ namespace HKMP.List.Server
         private static IPacketData InstantiatePacket(
             ListClientPacketId packetId)
         {
+            if ((int)packetId >= 9) return new PacketDataCollection<IntegrationPart>();
             switch (packetId)
             {
                 case ListClientPacketId.NoteChanged:
@@ -3101,6 +3062,7 @@ namespace HKMP.List.Server
                     return;
                 }
 
+                _owner.PumpIntegrations();
                 if (Time.unscaledTime <
                     _nextSyncTime)
                 {

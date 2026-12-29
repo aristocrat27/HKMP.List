@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Hkmp.Game;
+using Modding;
 using UnityEngine;
 
 namespace HKMP.List.Shared
 {
     public static class ListMoreTeamsBridge
     {
+        internal const string ModName = "HKMP.MoreTeams";
         private const int FirstAdditionalTeamId = 5;
         private const int FirstCustomTeamId = 13;
         private const int LastCustomTeamId = 68;
@@ -227,16 +229,8 @@ namespace HKMP.List.Shared
 
         private static Type FindMoreTeamsBridge()
         {
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                Type bridge = assembly.GetType("HKMP.MoreTeams.MoreTeamsBridge", false);
-                if (bridge != null)
-                {
-                    return bridge;
-                }
-            }
-
-            return null;
+            return ModHooks.GetMod(ModName, onlyEnabled: true)?.GetType().Assembly
+                .GetType("HKMP.MoreTeams.MoreTeamsBridge", false);
         }
     }
 }

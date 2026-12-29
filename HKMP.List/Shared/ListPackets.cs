@@ -15,7 +15,8 @@ namespace HKMP.List.Shared
         AdminPermissionsChanged = 5,
         SettingsProposalAction = 6,
         TeamManagementAction = 7,
-        SkinPreferenceChanged = 8
+        SkinPreferenceChanged = 8,
+        IntegrationChange = 9, IntegrationStatus = 10, IntegrationDecision = 11, Fun = 12
     }
 
     public enum ListServerPacketId
@@ -32,7 +33,8 @@ namespace HKMP.List.Shared
         AdminIdentityBundleFiles = 9,
         SettingsProposal = 10,
         TeamSettings = 11,
-        AssignLocalTeam = 12
+        AssignLocalTeam = 12,
+        IntegrationSnapshot = 13, IntegrationProposal = 14, IntegrationResult = 15, Fun = 16
     }
 
     public enum ListAdminAction
@@ -61,7 +63,8 @@ namespace HKMP.List.Shared
 
     public static class ListProtocol
     {
-        public const byte Version = 14;
+        public const byte Version = 16;
+        internal static string Release => typeof(ListProtocol).Assembly.GetName().Version.ToString();
         public const int MaxUsernameLength = 20;
         public const int MaxNoteLength = 4096;
         public const int MaxActionMessageLength = 255;
@@ -1300,6 +1303,9 @@ namespace HKMP.List.Shared
         public bool IsTeamSkinLocked { get; }
         public bool HasListSkinOverride { get; }
         public byte ListSkinOverrideId { get; }
+        private string _skinOverrideKey;
+        internal string SkinOverrideKey => _skinOverrideKey ??= string.IsNullOrWhiteSpace(Username)
+            ? string.Empty : "name:" + Username.Trim().ToLowerInvariant();
         public long TeamSkinUpdatedAtUtcTicks { get; }
         public long ListSkinUpdatedAtUtcTicks { get; }
         public string AuthorizationFingerprint { get; }

@@ -8,7 +8,16 @@ namespace HKMP.List.UI
     {
         private static Font _font;
         private static Sprite _whiteSprite;
-        private static Sprite _gearSprite;
+        private static Font _dynamic;
+
+        internal static void ReleaseResources()
+        {
+            if (_dynamic) UnityEngine.Object.Destroy(_dynamic);
+            if (_whiteSprite) UnityEngine.Object.Destroy(_whiteSprite);
+            _dynamic = null;
+            _font = null;
+            _whiteSprite = null;
+        }
 
         public static Font Font
         {
@@ -16,9 +25,19 @@ namespace HKMP.List.UI
             {
                 if (_font == null)
                 {
-                    _font =
-                        Resources.GetBuiltinResource<Font>(
-                            "Arial.ttf");
+                    try
+                    {
+                        var face = _dynamic = UnityEngine.Font.CreateDynamicFontFromOSFont(
+                            new[] { "Segoe UI", "DejaVu Sans", "Arial" }, 18);
+                        if (face && face.dynamic && face.HasCharacter('Я') && face.HasCharacter('я'))
+                            _font = face;
+                    }
+                    catch (Exception) { }
+
+                    if (_font == null)
+                    {
+                        _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+                    }
                 }
 
                 return _font;
@@ -49,19 +68,7 @@ namespace HKMP.List.UI
             }
         }
 
-        public static Sprite GearSprite
-        {
-            get
-            {
-                if (_gearSprite == null)
-                {
-                    _gearSprite =
-                        CreateGearSprite();
-                }
-
-                return _gearSprite;
-            }
-        }
+        public static Sprite GearSprite => Chrome.Glyph("Settings");
 
         public static GameObject CreateObject(
             Transform parent,
@@ -135,7 +142,7 @@ namespace HKMP.List.UI
                 value ?? string.Empty;
 
             text.fontSize =
-                fontSize;
+                Math.Max(14, fontSize);
 
             text.color =
                 color;
@@ -182,54 +189,14 @@ namespace HKMP.List.UI
             Image background =
                 gameObject.AddComponent<Image>();
 
-            background.sprite =
-                WhiteSprite;
-
-            background.color =
-                new Color(
-                    0.12f,
-                    0.12f,
-                    0.15f,
-                    0.96f);
-
+            Chrome.Round(background);
             Button button =
                 gameObject.AddComponent<Button>();
 
             button.targetGraphic =
                 background;
 
-            ColorBlock colors =
-                button.colors;
-
-            colors.normalColor =
-                background.color;
-
-            colors.highlightedColor =
-                new Color(
-                    0.20f,
-                    0.20f,
-                    0.24f,
-                    0.98f);
-
-            colors.pressedColor =
-                new Color(
-                    0.08f,
-                    0.08f,
-                    0.10f,
-                    1f);
-
-            colors.disabledColor =
-                new Color(
-                    0.08f,
-                    0.08f,
-                    0.08f,
-                    0.50f);
-
-            colors.colorMultiplier =
-                1f;
-
-            button.colors =
-                colors;
+            Chrome.Style(button);
 
             if (onClick != null)
             {
@@ -243,7 +210,7 @@ namespace HKMP.List.UI
                     "Text",
                     caption,
                     fontSize,
-                    Color.white,
+                    Chrome.Ink,
                     TextAnchor.MiddleCenter);
 
             RectTransform textRect =
@@ -325,6 +292,7 @@ namespace HKMP.List.UI
             Image image =
                 iconObject.AddComponent<Image>();
 
+            image.color = Chrome.Ink;
             image.sprite =
                 icon;
 
@@ -353,21 +321,22 @@ namespace HKMP.List.UI
             Image background =
                 gameObject.AddComponent<Image>();
 
-            background.sprite =
-                WhiteSprite;
-
-            background.color =
-                new Color(
-                    0.07f,
-                    0.07f,
-                    0.09f,
-                    0.95f);
-
+            Chrome.Round(background);
             InputField inputField =
                 gameObject.AddComponent<InputField>();
 
-            inputField.targetGraphic =
-                background;
+            inputField.targetGraphic = background;
+            var colors = inputField.colors;
+            colors.normalColor = new Color(.014f,.014f,.022f,.42f);
+            colors.highlightedColor = new Color(.014f,.014f,.022f,.60f);
+            colors.selectedColor = colors.pressedColor = Chrome.Selected;
+            colors.disabledColor = new Color(.014f,.014f,.022f,.22f);
+            colors.fadeDuration = .08f;
+            inputField.colors = colors;
+            background.CrossFadeColor(colors.normalColor,0,true,true);
+            inputField.customCaretColor = true;
+            inputField.caretColor = Chrome.Gold;
+            inputField.selectionColor = new Color(Chrome.Gold.r,Chrome.Gold.g,Chrome.Gold.b,.28f);
 
             inputField.transition =
                 Selectable.Transition.ColorTint;
@@ -384,8 +353,8 @@ namespace HKMP.List.UI
                     "Text",
                     value ?? string.Empty,
                     fontSize,
-                    Color.white,
-                    TextAnchor.UpperLeft);
+                    Chrome.Ink,
+                    TextAnchor.MiddleLeft);
 
             text.horizontalOverflow =
                 HorizontalWrapMode.Wrap;
@@ -414,12 +383,12 @@ namespace HKMP.List.UI
             textRect.offsetMin =
                 new Vector2(
                     9f,
-                    7f);
+                    3f);
 
             textRect.offsetMax =
                 new Vector2(
                     -9f,
-                    -7f);
+                    -3f);
 
             Text placeholderText =
                 CreateText(
@@ -427,15 +396,11 @@ namespace HKMP.List.UI
                     "Placeholder",
                     placeholder ?? string.Empty,
                     fontSize,
-                    new Color(
-                        0.55f,
-                        0.55f,
-                        0.60f,
-                        1f),
-                    TextAnchor.UpperLeft);
+                    Chrome.Soft,
+                    TextAnchor.MiddleLeft);
 
             placeholderText.fontStyle =
-                FontStyle.Italic;
+                FontStyle.Normal;
 
             placeholderText.supportRichText =
                 false;
@@ -455,12 +420,12 @@ namespace HKMP.List.UI
             placeholderRect.offsetMin =
                 new Vector2(
                     9f,
-                    7f);
+                    3f);
 
             placeholderRect.offsetMax =
                 new Vector2(
                     -9f,
-                    -7f);
+                    -3f);
 
             inputField.textComponent =
                 text;
@@ -490,138 +455,6 @@ namespace HKMP.List.UI
             }
 
             return inputField;
-        }
-
-        private static Sprite CreateGearSprite()
-        {
-            const int size = 64;
-
-            Texture2D texture =
-                new Texture2D(
-                    size,
-                    size,
-                    TextureFormat.RGBA32,
-                    false);
-
-            texture.name =
-                "HKMP.List.GearTexture";
-
-            texture.filterMode =
-                FilterMode.Bilinear;
-
-            texture.wrapMode =
-                TextureWrapMode.Clamp;
-
-            Color32[] pixels =
-                new Color32[
-                    size * size];
-
-            float center =
-                (size - 1) / 2f;
-
-            for (int y = 0;
-                 y < size;
-                 y++)
-            {
-                for (int x = 0;
-                     x < size;
-                     x++)
-                {
-                    float dx =
-                        x - center;
-
-                    float dy =
-                        y - center;
-
-                    float radius =
-                        Mathf.Sqrt(
-                            dx * dx +
-                            dy * dy);
-
-                    float angle =
-                        Mathf.Atan2(
-                            dy,
-                            dx);
-
-                    float sector =
-                        Mathf.Repeat(
-                            angle +
-                            Mathf.PI /
-                            8f,
-                            Mathf.PI /
-                            4f) -
-                        Mathf.PI /
-                        8f;
-
-                    float halfSector =
-                        Mathf.Abs(
-                            sector);
-
-                    float outerRadius =
-                        halfSector <
-                        0.115f
-                            ? 29f
-                            : 24f;
-
-                    bool body =
-                        radius <=
-                            outerRadius &&
-                        radius >=
-                            12f;
-
-                    bool centerHole =
-                        radius < 5.5f;
-
-                    if (body &&
-                        !centerHole)
-                    {
-                        pixels[
-                            y * size +
-                            x] =
-                            new Color32(
-                                255,
-                                255,
-                                255,
-                                255);
-                    }
-                    else
-                    {
-                        pixels[
-                            y * size +
-                            x] =
-                            new Color32(
-                                0,
-                                0,
-                                0,
-                                0);
-                    }
-                }
-            }
-
-            texture.SetPixels32(
-                pixels);
-
-            texture.Apply(
-                false,
-                true);
-
-            Sprite sprite =
-                Sprite.Create(
-                    texture,
-                    new Rect(
-                        0f,
-                        0f,
-                        size,
-                        size),
-                    new Vector2(
-                        0.5f,
-                        0.5f),
-                    size);
-
-            sprite.name =
-                "HKMP.List.Gear";
-
-            return sprite;
         }
 
         public static void SetFullStretch(
@@ -702,9 +535,17 @@ namespace HKMP.List.UI
         public static string GetButtonKeyText(
             KeyCode keyCode)
         {
-            return keyCode == KeyCode.None
-                ? "None"
-                : keyCode.ToString();
+            if (keyCode >= KeyCode.Alpha0 && keyCode <= KeyCode.Alpha9)
+                return (keyCode - KeyCode.Alpha0).ToString();
+            if (keyCode >= KeyCode.Mouse0 && keyCode <= KeyCode.Mouse6)
+                return keyCode switch
+                {
+                    KeyCode.Mouse0 => Locale.Get("LMB"),
+                    KeyCode.Mouse1 => Locale.Get("RMB"),
+                    KeyCode.Mouse2 => Locale.Get("MMB"),
+                    _ => Locale.Get("Mouse")+" "+(keyCode-KeyCode.Mouse0+1)
+                };
+            return keyCode.ToString();
         }
     }
 }

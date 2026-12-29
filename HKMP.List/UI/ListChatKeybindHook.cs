@@ -1,7 +1,5 @@
 ﻿using System;
-using System.Linq.Expressions;
 using System.Reflection;
-using System.Reflection.Emit;
 using Hkmp.Game;
 using MonoMod.RuntimeDetour;
 using UnityEngine;
@@ -130,63 +128,9 @@ namespace HKMP.List.UI
                             "HKMP ChatBox.HideChatInput() was not found.");
                     }
 
-                    MethodInfo suppressMethod =
-                        typeof(ListChatKeybindHook).GetMethod(
-                            nameof(ShouldSuppressChatInput),
-                            BindingFlags.Static |
-                            BindingFlags.NonPublic);
-
-                    if (suppressMethod == null)
-                    {
-                        throw new MissingMethodException(
-                            "ListChatKeybindHook.ShouldSuppressChatInput was not found.");
-                    }
-
-                    Type originalDelegateType =
-                        Expression.GetDelegateType(
-                            chatBoxType,
-                            settingsType,
-                            typeof(void));
-
-                    Type detourDelegateType =
-                        Expression.GetDelegateType(
-                            originalDelegateType,
-                            chatBoxType,
-                            settingsType,
-                            typeof(void));
-
-                    DynamicMethod detourMethod = new DynamicMethod(
-                        "HKMPListSuppressChatHotkeyWhileListVisible",
-                        typeof(void),
-                        new[]
-                        {
-                            originalDelegateType,
-                            chatBoxType,
-                            settingsType
-                        },
-                        typeof(ListChatKeybindHook).Module,
-                        true);
-
-                    ILGenerator il = detourMethod.GetILGenerator();
-                    Label callOriginal = il.DefineLabel();
-
-                    il.Emit(OpCodes.Ldarg_1);
-                    il.Emit(OpCodes.Ldarg_2);
-                    il.Emit(OpCodes.Call, suppressMethod);
-                    il.Emit(OpCodes.Brfalse_S, callOriginal);
-                    il.Emit(OpCodes.Ret);
-
-                    il.MarkLabel(callOriginal);
-                    il.Emit(OpCodes.Ldarg_0);
-                    il.Emit(OpCodes.Ldarg_1);
-                    il.Emit(OpCodes.Ldarg_2);
-                    il.Emit(
-                        OpCodes.Callvirt,
-                        originalDelegateType.GetMethod("Invoke"));
-                    il.Emit(OpCodes.Ret);
-
-                    Delegate detour =
-                        detourMethod.CreateDelegate(detourDelegateType);
+                    var detour = typeof(ListChatKeybindHook)
+                        .GetMethod(nameof(CheckChatKeys), BindingFlags.Static | BindingFlags.NonPublic)
+                        .MakeGenericMethod(chatBoxType, settingsType);
 
                     _hideChatInput = hideChatInput;
                     _isOpenField = chatBoxType.GetField(
@@ -317,6 +261,11 @@ namespace HKMP.List.UI
                 }
             }
         }
+        private static void CheckChatKeys<TBox,TSettings>(
+            Action<TBox,TSettings> original, TBox chatBox, TSettings settings)
+        {
+            if (!ShouldSuppressChatInput(chatBox,settings)) original(chatBox,settings);
+        }
 
         private static bool ShouldSuppressChatInput(
             object chatBox,
@@ -343,8 +292,19 @@ namespace HKMP.List.UI
             return true;
         }
 
+        internal static void Dispose()
+        {
+            RestoreChatOpenBinding();
+            _hook?.Dispose();
+            _hook = null;
+            _lastObservedSettings = null;
+            _lastHiddenChatBox = null;
+            _listVisible = false;
+        }
+
         private static void DisableChatOpenBinding(object settings)
         {
+            if (settings?.GetType().GetProperty("OpenChatKey") != null) return;
             if (settings == null)
             {
                 LogBindingFailure(
