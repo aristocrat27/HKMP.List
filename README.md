@@ -1,75 +1,96 @@
 # HKMP.List
 
-An HKMP addon for displaying the player list and managing host settings.
+[![HKMP addon](docs/badges/addon.svg)](https://github.com/Extremelyd1/HKMP)
+![UI in English and Russian](docs/badges/languages.svg)
+[![GitHub release](https://img.shields.io/github/v/release/aristocrat27/HKMP.List)](https://github.com/aristocrat27/HKMP.List/releases)
+[![GitHub downloads](https://img.shields.io/github/downloads/aristocrat27/HKMP.List/total)](https://github.com/aristocrat27/HKMP.List/releases)
+
+An in-game menu for players, skins, teams and server rules in Hollow Knight Multiplayer.
+
+<p align="center">
+  <a href="docs/screenshots/skins.png"><img src="docs/screenshots/skins.png" width="49%" alt="Skin gallery with numbered previews and the selected skin"></a>
+  <a href="docs/screenshots/server.png"><img src="docs/screenshots/server.png" width="49%" alt="Server rules for PvP, map icons, teams, skins and parries"></a>
+</p>
 
 ## Features
 
-### Player List
-The `List` window synchronizes with the host in real time and displays currently connected players.
-- **Player Info:** Each row displays the player's name, HKMP Player ID, team details, and current skin.
-- **Sorting:** Sort the list by Player ID or by teams.
-- **Personal Notes:** Linked to a permanent authorization identity, persisting across sessions regardless of temporary ID changes.
-- **Moderation:** Authorized users can execute `Kick` and `Ban` directly from a player's row.
-- **Management:** Team leaders and admins with group management permissions can kick players from both the host and the team.
+| Menu | Functions |
+| --- | --- |
+| **Players** | Online players, IDs, teams and skins. Search by name, ID or team. Sort by ID or team. Player profiles with private and shared notes. |
+| **Skins** | [Skin pack](https://drive.google.com/file/d/1dQDtsAniA12knZOt2vaiSQZopbN9mw3s/view) download, validation, ID conflict handling and backups. Side and bench previews. In-game selection and local overrides saved across sessions. |
+| **Teams** | Rosters, transfers, team leaders and locked team skins. Restrictions on joining, switching and leaving teams. |
+| **Server** | PvP, contact damage, parries, names, teams, skins and map icons. Separate damage values for nail attacks, Nail Arts, spells and charms. Offline configuration and resets. |
+| **Access & bans** | Administrator roles and permissions. Direct changes or proposals for host approval. Kick, ban and unban. Authorization keys, shared notes and identity transfer. |
+| **Protection** | Personal and server-wide profiles, 11 invincibility conditions and an adjustable grace period. Requires [InvincibilityMonitor](https://github.com/flibber-hk/HollowKnight.InvincibilityMonitor). |
+| **Player trail** | Server permission, personal toggle, color, width and duration. |
 
-### Skins
-Configure skin display and player customization choices via the general settings tab.
-- **Preview Modes:** Choose between `Side` or `Bench` view variants in the UI.
-- **In-Game Skin Changes:** Change your own skin directly through the UI. Settings save automatically and reapply when rejoining the server or restarting the game.
-- **Overriding Skins:** Force-assign a personal skin to any player by their ID. Removing the ID restores the player's original skin.
+### Event settings
 
-### Teams
-Distribute players and control rosters via the dedicated `Teams` tab.
-- **Leader Roles:** Assign a team leader or remove them from their role.
-- **Roster Control:** Add a player to a team or remove them from their current team.
-- **Team Skins:** Configure a skin ID for each individual team and lock it.
-- **Lock Team Changes:** Restricts players from freely switching teams or leaving their current faction.
+- Bench saves without healing
+- Warrior Dream and Mantis Lords encounters on approach
+- Passage through closed arena gates
+- Levers and switches through walls within nail or Nail Art reach
+- Boss survival at 1 HP
 
-### Admin Panel
-The `Admin` tab contains advanced host utilities and is completely hidden from regular players. 
-- **Server Settings:** Toggle `PvP`, `Body Damage`, display names, teams, skins, and parries.
-- **Map Icons:** Choose between `Always show map icons` or `Map icon with Wayward Compass only`.
-- **Damage Adjustments:** Modify incoming damage values separately for all in-game damage sources.
-- **Reset Configuration:** Reset all host configurations and damage modifications back to their default values.
-- **Offline Editing:** Edit the server configuration while offline; parameters save for the next host session.
-- **Admin Proposals:** Changes made by remote admins without full execution rights are sent to the host as a proposal for manual approval or rejection.
-- **Ban Management:** View the ban list, execute `Unban` on a specific player, or clear the entire list using `Unban All`.
-- **Host Protection:** Safeguards block any attempts to kick or ban the server host, as well as preventing admins from kicking themselves.
+### Fun features
 
-### Admin Permissions
-The host can view saved admin identities, copy their authorization keys, add notes, and configure specific permission flags for each admin:
-- Kick players
-- Ban players
-- Manage bans
-- Modify server settings
-- Apply host settings directly without sending proposals
-- Manage identity data
-- Manage teams and team leaders
-- Manage permissions for other administrators
+- 45° rotation for player names, Dash Slash, Howling Wraiths, Abyss Shriek, Desolate Dive and Descending Dark
+- Spell parries with Heavy Blow
+- Mid-flight switching between spirit projectiles and Flukenest
+- White fluke bursts on player hits
+- Pogo on surfaces and Glowing Womb flies, with height from 3 to 300 (default 12)
+- Nail pulls toward surfaces and summons
 
-### Identity Bundles
-Export and import saved identity records and associated notes directly to the following directory:
-`...\Hollow Knight\hollow_knight_Data\Managed\Mods\HKMP.List\HKMP.List\IdentityBundles`
+## Gallery
 
----
+| Players | Player profile |
+| :---: | :---: |
+| [![Player search, sorting and inline notes](docs/screenshots/players.png)](docs/screenshots/players.png) | [![Skin override, private notes and admin notes](docs/screenshots/profile.png)](docs/screenshots/profile.png) |
+| **Event settings** | **Fun features** |
+| [![Bench, boss, gate and lever settings](docs/screenshots/events.png)](docs/screenshots/events.png) | [![Spell switching, parries and pogo height](docs/screenshots/fun.png)](docs/screenshots/fun.png) |
+| **Protection** | **Settings** |
+| [![Invincibility conditions and extra protection time](docs/screenshots/protection.png)](docs/screenshots/protection.png) | [![Key bindings, hosting, language and window settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
 
-## Window Controls
+## Controls
 
-- **Open/Close Keybind:** Default menu toggle is bound to `F7`. Can be reassigned in the `General` settings tab.
-- **Window Layout:** Drag the header to freely move the window across the screen.
-- **Resizing:** Drag any edge or corner of the interface to adjust the window size.
-- **Layout Reset:** Reset the window's position and size back to defaults via the configuration option.
-- **Reset List Settings to Defaults:** Erases only local UI configurations and visible skin overrides. Host-side data (notes, bans, admin records, team states) remains unaffected.
+| Action | Default | Change in |
+| --- | :---: | --- |
+| Open or close the menu | <kbd>F7</kbd> | Settings → Keyboard |
+| Open HKMP chat | <kbd>T</kbd> | Settings → Keyboard |
+| Swap a spell in flight | <kbd>V</kbd> | Fun features → Swap spell · keyboard or mouse |
 
----
+**Settings** also includes auto-host, retry hosting, auto-join, English and Russian, window layout reset and local preference reset. Drag the title bar to move the window or the bottom-right corner to resize it.
 
-## Integrations
+## Credits
 
-### HKMP.Rounds
-Displays parameters for the `HKMP.Rounds` mod inside the dedicated `Rounds` tab if the mod is installed on the client.
+- [HKMP](https://github.com/Extremelyd1/HKMP) — multiplayer framework
+- [TheHuntIsOn](https://github.com/dplochcoder/TheHuntIsOn) — boss triggers and gate identification (MIT)
 
-`HKMP.List` is a proud part of the official RU **Hollow Knight PvP-Events Community**.  
-Announcements, tournaments, custom PvP modes, and additional information can be found here:
-* **[Events HK on Telegram](https://t.me/Events_HK)**
+<details>
+<summary>TheHuntIsOn — MIT license</summary>
 
-> *A portion of this project's code was optimized and generated using AI. The final codebase is fully maintained, integrated, and thoroughly tested by the project author.*
+The following notice applies to portions of `GatePass.cs` and `HuntRuntime.cs` adapted from [TheHuntIsOn at cd95d21](https://github.com/dplochcoder/TheHuntIsOn/tree/cd95d21ff61629e540f0ea371bf3c85e8b580468).
+
+MIT License
+
+Copyright (c) 2024 Korz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+</details>

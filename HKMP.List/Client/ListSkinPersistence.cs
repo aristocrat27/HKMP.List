@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -19,7 +18,6 @@ namespace HKMP.List.Client
         private const string UpdateManagerPropertyName = "UpdateManager";
         private const string AddPlayerSettingUpdateMethodName = "AddPlayerSettingUpdate";
         private const string PlayerManagerFieldName = "_playerManager";
-        private const string PlayerDataFieldName = "_playerData";
         private const string SkinManagerFieldName = "_skinManager";
         private const string UpdatePlayerSkinMethodName = "UpdatePlayerSkin";
         private const string UpdateLocalPlayerSkinMethodName = "UpdateLocalPlayerSkin";
@@ -28,9 +26,10 @@ namespace HKMP.List.Client
         private readonly object _gate = new object();
         private readonly IClientApi _api;
         private readonly ListClientState _state;
-        private readonly object _clientManager;
+        private readonly IClientManager _clientManager;
         private readonly FieldInfo _playerManagerField;
-        private readonly FieldInfo _playerDataField;
+        private readonly HashSet<ushort> _seenPlayerIds = new();
+        private readonly List<ushort> _staleIds = new();
         private readonly FieldInfo _skinManagerField;
         private readonly MethodInfo _updatePlayerSkinMethod;
         private readonly MethodInfo _updateLocalPlayerSkinMethod;
@@ -94,9 +93,6 @@ namespace HKMP.List.Client
             _playerManagerField = FindField(
                 _clientManager.GetType(),
                 PlayerManagerFieldName);
-            _playerDataField = FindField(
-                _clientManager.GetType(),
-                PlayerDataFieldName);
 
             InitializePreferredSkinPreference();
 
@@ -297,26 +293,40 @@ namespace HKMP.List.Client
             }
         }
 
+        internal void RefreshVisuals()
+        {
+            if (!_allowSkins || _api.NetClient?.IsConnected != true) return;
+            var previous = _lastAppliedLocalVisualSkinId ?? GetLocalCanonicalSkinId();
+            _lastAppliedLocalVisualSkinId = null;
+            _lastAppliedLocalVisualPlayer = null;
+            if (previous.HasValue) EnsureLocalPlayerSkinVisual(previous.Value);
+            foreach (var player in _state.GetPlayers())
+            {
+                if (_state.TryGetLocalPlayerId(out var id) && player.Id == id) continue;
+                TryApplyRemotePlayerSkin(player.Id, _appliedRemoteSkinOverrides.TryGetValue(player.Id, out var skin)
+                    ? skin : player.SkinId);
+            }
+            _lastRemoteSkinApplyTimes.Clear();
+        }
+
         public void Pump(IReadOnlyList<ListPlayerView> players)
         {
             ListSkinPreviewProvider.CaptureDefaultTexture(_api);
-            ObserveLocalSkinFromSnapshot(players);
-            UpdateLocalTeamSkinPolicy(players);
-            PumpRemoteSkinOverrides(players);
+            ushort? localId = _state.TryGetLocalPlayerId(out var id) ? id : null;
+            ListPlayerView localPlayer = null;
+            if (localId.HasValue && players != null)
+            {
+                for (int i=0; i<players.Count; i++)
+                    if (players[i]?.Id == id) { localPlayer = players[i]; break; }
+            }
+            ObserveLocalSkinFromSnapshot(localPlayer);
+            UpdateLocalTeamSkinPolicy(localPlayer);
+            PumpRemoteSkinOverrides(players,localId);
             TryApplyPreferredSkin();
         }
 
-        private void UpdateLocalTeamSkinPolicy(
-            IReadOnlyList<ListPlayerView> players)
+        private void UpdateLocalTeamSkinPolicy(ListPlayerView localPlayer)
         {
-            ListPlayerView localPlayer = null;
-            ushort localPlayerId;
-            if (players != null && _state.TryGetLocalPlayerId(out localPlayerId))
-            {
-                localPlayer = players.FirstOrDefault(player =>
-                    player != null && player.Id == localPlayerId);
-            }
-
             ListGlobalSettings settings = EnsureGlobalSettings();
             byte? desired = null;
             bool hasPersonalPreference =
@@ -789,24 +799,8 @@ namespace HKMP.List.Client
             }
         }
 
-        private void ObserveLocalSkinFromSnapshot(
-            IReadOnlyList<ListPlayerView> players)
+        private void ObserveLocalSkinFromSnapshot(ListPlayerView localPlayer)
         {
-            if (players == null || players.Count == 0)
-            {
-                return;
-            }
-
-            ushort localPlayerId;
-            if (!_state.TryGetLocalPlayerId(out localPlayerId))
-            {
-                return;
-            }
-
-            ListPlayerView localPlayer =
-                players.FirstOrDefault(player =>
-                    player != null && player.Id == localPlayerId);
-
             if (localPlayer == null)
             {
                 return;
@@ -839,8 +833,7 @@ namespace HKMP.List.Client
 
         }
 
-        private void PumpRemoteSkinOverrides(
-            IReadOnlyList<ListPlayerView> players)
+        private void PumpRemoteSkinOverrides(IReadOnlyList<ListPlayerView> players,ushort? localId)
         {
             if (players == null)
             {
@@ -869,10 +862,17 @@ namespace HKMP.List.Client
                 return;
             }
 
+            string localName = localId.HasValue || players.Count == 0 ? null : GetLocalUsername();
+            bool IsLocalPlayer(ListPlayerView player) => localId.HasValue
+                ? player.Id == localId.Value
+                : !string.IsNullOrWhiteSpace(localName) &&
+                  string.Equals(player.Username,localName,StringComparison.OrdinalIgnoreCase);
+
             if (!allowSkins)
             {
-                foreach (ListPlayerView player in players)
+                for (int i=0; i<players.Count; i++)
                 {
+                    var player = players[i];
                     if (player == null || IsLocalPlayer(player))
                     {
                         continue;
@@ -909,22 +909,22 @@ namespace HKMP.List.Client
                     new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
             }
 
-            HashSet<ushort> seenPlayerIds = new HashSet<ushort>();
-
-            foreach (ListPlayerView player in players)
+            _seenPlayerIds.Clear();
+            for (int i=0; i<players.Count; i++)
             {
+                var player = players[i];
                 if (player == null)
                 {
                     continue;
                 }
 
-                seenPlayerIds.Add(player.Id);
+                _seenPlayerIds.Add(player.Id);
                 if (IsLocalPlayer(player))
                 {
                     continue;
                 }
 
-                string key = GetPlayerSkinOverrideKey(player);
+                string key = settings.PlayerSkinOverrides.Count == 0 ? null : player.SkinOverrideKey;
                 byte viewerOverrideSkinId = 0;
                 bool hasViewerOverride =
                     !string.IsNullOrWhiteSpace(key) &&
@@ -973,15 +973,12 @@ namespace HKMP.List.Client
                     continue;
                 }
 
-                object playerData;
-                if (!TryGetHkmpPlayerData(player.Id, out playerData))
+                if (!_clientManager.TryGetPlayer(player.Id,out var playerData))
                 {
                     continue;
                 }
 
-                object currentPlayerContainer =
-                    ReadMemberValue(playerData, "PlayerObject") ??
-                    ReadMemberValue(playerData, "PlayerContainer");
+                object currentPlayerContainer = playerData.PlayerObject ?? playerData.PlayerContainer;
 
                 byte previouslyApplied = 0;
                 bool wasApplied;
@@ -1037,11 +1034,11 @@ namespace HKMP.List.Client
 
             lock (_gate)
             {
-                ushort[] staleIds = _appliedRemoteSkinOverrides.Keys
-                    .Where(id => !seenPlayerIds.Contains(id))
-                    .ToArray();
+                _staleIds.Clear();
+                foreach (ushort id in _appliedRemoteSkinOverrides.Keys)
+                    if (!_seenPlayerIds.Contains(id)) _staleIds.Add(id);
 
-                foreach (ushort staleId in staleIds)
+                foreach (ushort staleId in _staleIds)
                 {
                     _appliedRemoteSkinOverrides.Remove(staleId);
                     _appliedRemotePlayerContainers.Remove(staleId);
@@ -1050,29 +1047,6 @@ namespace HKMP.List.Client
 
                 _forceRemoteSkinRefresh = false;
             }
-        }
-
-        private bool IsLocalPlayer(
-            ListPlayerView player)
-        {
-            if (player == null)
-            {
-                return false;
-            }
-
-            ushort localPlayerId;
-            if (_state.TryGetLocalPlayerId(out localPlayerId))
-            {
-                return player.Id == localPlayerId;
-            }
-
-            string localUsername = GetLocalUsername();
-            return
-                !string.IsNullOrWhiteSpace(localUsername) &&
-                string.Equals(
-                    player.Username,
-                    localUsername,
-                    StringComparison.OrdinalIgnoreCase);
         }
 
         private string GetLocalUsername()
@@ -1087,80 +1061,21 @@ namespace HKMP.List.Client
             }
         }
 
-        private static string GetPlayerSkinOverrideKey(
-            ListPlayerView player)
-        {
-            if (player == null ||
-                string.IsNullOrWhiteSpace(player.Username))
-            {
-                return string.Empty;
-            }
-
-            return "name:" +
-                   player.Username.Trim().ToLowerInvariant();
-        }
-
-        private bool TryGetHkmpPlayerData(
-            ushort playerId,
-            out object playerData)
-        {
-            playerData = null;
-
-            if (_playerDataField == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                object value =
-                    _playerDataField.GetValue(
-                        _clientManager);
-
-                IDictionary dictionary =
-                    value as IDictionary;
-
-                if (dictionary == null)
-                {
-                    return false;
-                }
-
-                playerData =
-                    dictionary[playerId];
-
-                return playerData != null;
-            }
-            catch
-            {
-                playerData = null;
-                return false;
-            }
-        }
-
         private bool TryApplyRemotePlayerSkin(
             ushort playerId,
             byte skinId)
         {
-            object playerData;
-            if (!TryGetHkmpPlayerData(playerId, out playerData))
-                return false;
-
             try
             {
+                if (!_clientManager.TryGetPlayer(playerId,out var playerData)) return false;
                 object playerManager = _playerManagerField == null
                     ? null
                     : _playerManagerField.GetValue(_clientManager);
                 object skinManager = playerManager == null || _skinManagerField == null
                     ? null
                     : _skinManagerField.GetValue(playerManager);
-                object playerObject = ReadMemberValue(playerData, "PlayerObject");
-                if (!(playerObject is GameObject))
-                {
-                    return false;
-                }
-
-                GameObject remotePlayer = (GameObject)playerObject;
-                if (remotePlayer.GetComponent<tk2dSpriteAnimator>() == null)
+                GameObject remotePlayer = playerData.PlayerObject;
+                if (!remotePlayer || remotePlayer.GetComponent<tk2dSpriteAnimator>() == null)
                 {
                     return false;
                 }
@@ -1729,26 +1644,6 @@ namespace HKMP.List.Client
             return null;
         }
 
-        private object ReadMemberValue(object obj, string memberName)
-        {
-            if (obj == null) return null;
-
-            var type = obj.GetType();
-
-            var field = type.GetField(memberName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            if (field != null)
-            {
-                return field.GetValue(obj);
-            }
-
-            var property = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            if (property != null && property.CanRead)
-            {
-                return property.GetValue(obj, null);
-            }
-
-            return null;
-        }
 
     }
 }

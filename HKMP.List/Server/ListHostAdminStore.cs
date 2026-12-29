@@ -121,7 +121,34 @@ namespace HKMP.List.Server
                 AuthorizationIdentityRecord identity;
                 return _identityKeys.TryGetValue(key, out identity) &&
                        identity != null &&
-                       identity.WasAuthorized;
+                       identity.HasRole;
+            }
+        }
+
+        internal bool IsListAdministrator(string fingerprint)
+        {
+            lock (_gate)
+                return fingerprint != null && _identityKeys.TryGetValue(fingerprint, out var identity) &&
+                    identity.ListAdministrator && _adminPermissions.ContainsKey(fingerprint);
+        }
+
+        internal bool Appoint(string fingerprint, AdminPermissions permissions)
+        {
+            lock (_gate)
+            {
+                if (!_identityKeys.TryGetValue(fingerprint, out var identity) || permissions == null)
+                    return false;
+                bool previous = identity.ListAdministrator, revoked = identity.AdminAccessRevoked;
+                _adminPermissions.TryGetValue(fingerprint, out var old);
+                identity.ListAdministrator = true;
+                identity.AdminAccessRevoked = false;
+                _adminPermissions[fingerprint] = permissions.Clone();
+                if (SaveLocked()) return true;
+                identity.ListAdministrator = previous;
+                identity.AdminAccessRevoked = revoked;
+                if (old == null) _adminPermissions.Remove(fingerprint);
+                else _adminPermissions[fingerprint] = old;
+                return false;
             }
         }
 
@@ -156,7 +183,7 @@ namespace HKMP.List.Server
             {
                 AuthorizationIdentityRecord identity;
                 if (!_identityKeys.TryGetValue(key, out identity) ||
-                    identity == null || !identity.WasAuthorized)
+                    identity == null || !identity.HasRole)
                 {
                     return false;
                 }
@@ -188,7 +215,7 @@ namespace HKMP.List.Server
             {
                 AuthorizationIdentityRecord identity;
                 if (!_identityKeys.TryGetValue(key, out identity) ||
-                    identity == null || !identity.WasAuthorized || identity.AdminAccessRevoked)
+                    identity == null || !identity.HasRole || identity.AdminAccessRevoked)
                 {
                     return AdminPermissions.NoAccess();
                 }
@@ -196,7 +223,7 @@ namespace HKMP.List.Server
                 AdminPermissions permissions;
                 return _adminPermissions.TryGetValue(key, out permissions) && permissions != null
                     ? permissions.Clone()
-                    : AdminPermissions.FullAccess();
+                    : identity.ListAdministrator ? AdminPermissions.NoAccess() : AdminPermissions.FullAccess();
             }
         }
 
@@ -213,7 +240,7 @@ namespace HKMP.List.Server
             {
                 AuthorizationIdentityRecord identity;
                 if (!_identityKeys.TryGetValue(key, out identity) ||
-                    identity == null || !identity.WasAuthorized)
+                    identity == null || !identity.HasRole)
                 {
                     return AdminPermissions.NoAccess();
                 }
@@ -221,7 +248,7 @@ namespace HKMP.List.Server
                 AdminPermissions permissions;
                 return _adminPermissions.TryGetValue(key, out permissions) && permissions != null
                     ? permissions.Clone()
-                    : AdminPermissions.FullAccess();
+                    : identity.ListAdministrator ? AdminPermissions.NoAccess() : AdminPermissions.FullAccess();
             }
         }
 
@@ -236,7 +263,7 @@ namespace HKMP.List.Server
             {
                 AuthorizationIdentityRecord identity;
                 if (!_identityKeys.TryGetValue(key, out identity) ||
-                    identity == null || !identity.WasAuthorized)
+                    identity == null || !identity.HasRole)
                 {
                     return false;
                 }
@@ -363,6 +390,7 @@ namespace HKMP.List.Server
                         updated.WasAuthorized = true;
                     }
 
+                    updated.ListAdministrator = existing.ListAdministrator;
                     updated.AdminAccessRevoked = existing.AdminAccessRevoked;
                 }
 
@@ -694,12 +722,15 @@ namespace HKMP.List.Server
 
                     foreach (IdentityBundleEntry entry in validated)
                     {
+                        _identityKeys.TryGetValue(entry.AuthorizationFingerprint, out var current);
                         _identityKeys[entry.AuthorizationFingerprint] =
                             new AuthorizationIdentityRecord
                             {
                                 AuthorizationFingerprint = entry.AuthorizationFingerprint,
                                 AuthorizationKey = entry.AuthorizationKey,
                                 Username = entry.Username ?? string.Empty,
+                                ListAdministrator = current?.ListAdministrator == true,
+                                AdminAccessRevoked = current?.AdminAccessRevoked == true,
                                 WasAuthorized = entry.WasAuthorized
                             };
 
@@ -973,6 +1004,7 @@ namespace HKMP.List.Server
                                 AuthorizationKey = authorizationKey,
                                 Username = Truncate(record.Username, ListProtocol.MaxUsernameLength),
                                 WasAuthorized = record.WasAuthorized,
+                                ListAdministrator = record.ListAdministrator,
                                 AdminAccessRevoked = record.AdminAccessRevoked
                             };
                         }
@@ -1055,7 +1087,7 @@ namespace HKMP.List.Server
                             AuthorizationIdentityRecord identity;
                             if (fingerprint == null || pair.Value == null ||
                                 !_identityKeys.TryGetValue(fingerprint, out identity) ||
-                                identity == null || !identity.WasAuthorized)
+                                identity == null || !identity.HasRole)
                             {
                                 continue;
                             }
@@ -1281,6 +1313,8 @@ namespace HKMP.List.Server
             public string Username { get; set; }
             public bool WasAuthorized { get; set; }
             public bool AdminAccessRevoked { get; set; }
+            public bool ListAdministrator { get; set; }
+            internal bool HasRole => WasAuthorized || ListAdministrator;
         }
 
         private sealed class IdentityBundleFile

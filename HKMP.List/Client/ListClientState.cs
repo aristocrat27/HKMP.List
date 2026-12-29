@@ -12,6 +12,8 @@ namespace HKMP.List.Client
 
         private readonly Dictionary<ushort, ListPlayerView> _players =
             new Dictionary<ushort, ListPlayerView>();
+        // ListPlayerView is immutable. Readers can retain an older snapshot across updates.
+        private IReadOnlyList<ListPlayerView> _sortedPlayers = Array.Empty<ListPlayerView>();
 
         private readonly Dictionary<ushort, string> _notes =
             new Dictionary<ushort, string>();
@@ -97,10 +99,7 @@ namespace HKMP.List.Client
         {
             lock (_gate)
             {
-                return _players.Values
-                    .OrderBy(x => x.Id)
-                    .ToList()
-                    .AsReadOnly();
+                return _sortedPlayers;
             }
         }
 
@@ -356,6 +355,18 @@ namespace HKMP.List.Client
             }
 
             RaiseSettingsProposalsChanged(snapshot);
+        }
+
+        internal bool TryGetPvpTeam(out Hkmp.Game.Team team)
+        {
+            lock (_gate)
+            {
+                team = Hkmp.Game.Team.None;
+                if (_serverSettings?.IsPvpEnabled != true) return false;
+                if (_serverSettings.TeamsEnabled && _hasLocalPlayerId &&
+                    _players.TryGetValue(_localPlayerId,out var player)) team = player.Team;
+                return true;
+            }
         }
 
         public ServerSettingsData GetServerSettings()
@@ -855,9 +866,7 @@ namespace HKMP.List.Client
 
         internal void Clear()
         {
-            IReadOnlyList<ListPlayerView> players =
-                new List<ListPlayerView>()
-                    .AsReadOnly();
+            IReadOnlyList<ListPlayerView> players = Array.Empty<ListPlayerView>();
 
             IReadOnlyList<ListAdminPlayerView> admins =
                 new List<ListAdminPlayerView>()
@@ -874,6 +883,7 @@ namespace HKMP.List.Client
             lock (_gate)
             {
                 _players.Clear();
+                _sortedPlayers = players;
                 _notes.Clear();
                 _noteIdentityKeysByPlayerId.Clear();
                 _adminPlayers.Clear();
@@ -973,6 +983,7 @@ namespace HKMP.List.Client
                 {
                     _players[pair.Key] = pair.Value;
                 }
+                _sortedPlayers = _players.Values.OrderBy(x => x.Id).ToList().AsReadOnly();
             }
 
             HashSet<ushort> currentPlayerIds = new HashSet<ushort>(snapshot.Players.Keys);
@@ -1032,10 +1043,7 @@ namespace HKMP.List.Client
                 return null;
             }
 
-            return _players.Values
-                .OrderBy(x => x.Id)
-                .ToList()
-                .AsReadOnly();
+            return _sortedPlayers;
         }
 
         private void TrimPendingSnapshotsLocked(

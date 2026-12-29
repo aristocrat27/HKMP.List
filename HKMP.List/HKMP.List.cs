@@ -8,6 +8,8 @@ using HKMP.List.Client;
 using HKMP.List.Server;
 using HKMP.List.Shared;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ListChecks")]
+
 namespace HKMP.List
 {
     public enum ListSkinPreviewMode
@@ -23,12 +25,19 @@ namespace HKMP.List
 
         public int ServerSettingsDefaultsVersion = 0;
 
+        public int SettingsSchemaVersion = 2;
+        public bool AutoHost;
+        public bool CompactNavigation;
+        public bool English;
+
         public KeyCode ToggleKey = KeyCode.F7;
+        public KeyCode SwapKey = KeyCode.V;
+        public TrailStyle Trail = new();
 
         public float WindowX = 0f;
         public float WindowY = 0f;
-        public float WindowWidth = 760f;
-        public float WindowHeight = 520f;
+        public float WindowWidth = 1000f;
+        public float WindowHeight = 640f;
 
         public ListSkinPreviewMode SkinPreviewMode =
             ListSkinPreviewMode.Side;
@@ -59,7 +68,15 @@ namespace HKMP.List
                 HasPreferredSkinId = true;
             }
 
-            if (ToggleKey == KeyCode.None)
+            SettingsSchemaVersion = Math.Max(2, SettingsSchemaVersion);
+            if (Trail?.Valid != true) Trail = new TrailStyle();
+            if (SwapKey == KeyCode.None || !Enum.IsDefined(typeof(KeyCode),SwapKey)) SwapKey = KeyCode.V;
+            if (!Enum.IsDefined(typeof(ListSkinPreviewMode), SkinPreviewMode)) SkinPreviewMode = ListSkinPreviewMode.Side;
+            if (float.IsNaN(WindowWidth) || float.IsInfinity(WindowWidth)) WindowWidth = 1000;
+            if (float.IsNaN(WindowHeight) || float.IsInfinity(WindowHeight)) WindowHeight = 640;
+            if (float.IsNaN(WindowX) || float.IsInfinity(WindowX)) WindowX = 0;
+            if (float.IsNaN(WindowY) || float.IsInfinity(WindowY)) WindowY = 0;
+            if (ToggleKey == KeyCode.None || !Enum.IsDefined(typeof(KeyCode), ToggleKey))
             {
                 ToggleKey = KeyCode.F7;
             }
@@ -200,8 +217,8 @@ namespace HKMP.List
         {
             WindowX = 0f;
             WindowY = 0f;
-            WindowWidth = 760f;
-            WindowHeight = 520f;
+            WindowWidth = 1000f;
+            WindowHeight = 640f;
         }
     }
 
@@ -215,6 +232,9 @@ namespace HKMP.List
 
         internal ListClientAddon ClientAddon { get; private set; }
 
+        internal ListServerAddon Host { get; private set; }
+        internal FsmTemplate ParryTemplate { get; private set; }
+        private const string ClashObject = "Battle Scene/Sly Boss/S1";
         private GameObject _uiObject;
 
         public ListMod()
@@ -231,7 +251,7 @@ namespace HKMP.List
 
         public override string GetVersion()
         {
-            return "1.1.0.0";
+            return ListProtocol.Release;
         }
 
         public void OnLoadGlobal(
@@ -257,9 +277,15 @@ namespace HKMP.List
             return GlobalSettings;
         }
 
+        public override List<(string,string)> GetPreloadNames() => new() { ("GG_Sly",ClashObject) };
+
         public override void Initialize(
             Dictionary<string, Dictionary<string, GameObject>> preloadedObjects)
         {
+            if (ClientAddon != null) return;
+            if (preloadedObjects != null && preloadedObjects.TryGetValue("GG_Sly",out var sly) &&
+                sly.TryGetValue(ClashObject,out var clash) && clash)
+                ParryTemplate = clash.GetComponent<PlayMakerFSM>()?.FsmTemplate;
             ClientAddon =
                 new ListClientAddon();
 
@@ -269,6 +295,7 @@ namespace HKMP.List
             ListServerAddon serverAddon =
                 new ListServerAddon();
 
+            Host = serverAddon;
             ListSkinLockHook.Configure(
                 serverAddon);
 

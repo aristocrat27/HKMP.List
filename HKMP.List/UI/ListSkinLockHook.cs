@@ -42,6 +42,13 @@ namespace HKMP.List.Server
             Install();
         }
 
+        internal static void Dispose()
+        {
+            _hook?.Dispose();
+            _hook = null;
+            _serverAddon = null;
+        }
+
         internal static bool Install()
         {
             lock (Gate)

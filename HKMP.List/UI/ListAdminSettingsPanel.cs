@@ -1,3 +1,4 @@
+using static HKMP.List.UI.Chrome;
 using HKMP.List.Client;
 using HKMP.List.Shared;
 using System;
@@ -9,46 +10,24 @@ using UnityEngine.UI;
 
 namespace HKMP.List.UI
 {
-    internal sealed class ListAdminSettingsPanel
+    internal sealed partial class ListAdminSettingsPanel
     {
-        private static readonly Color PanelColor =
-            new Color(
-                0.045f,
-                0.045f,
-                0.058f,
-                1f);
-
-        private static readonly Color TextColor =
-            Color.white;
-
-        private static readonly Color MutedColor =
-            new Color(
-                0.62f,
-                0.62f,
-                0.66f,
-                1f);
-
-        private static readonly Color AccentColor =
-            new Color(
-                0.78f,
-                0.78f,
-                0.84f,
-                1f);
+        private static readonly Color PanelColor = Color.clear;
+        private static readonly Color TextColor = Chrome.Ink;
+        private static readonly Color MutedColor = Chrome.Soft;
+        private static readonly Color AccentColor = Chrome.Gold;
+        private int _section;
 
         private readonly ListClientAddon _addon;
-        private readonly Action _onClose;
 
         private GameObject _rootObject;
         private RectTransform _root;
         private ScrollRect _scroll;
         private RectTransform _content;
-        private Text _status;
+        private readonly Action<string> _showNotice;
 
         private bool _created;
         private bool _settingIdentityNoteProgrammatically;
-
-        private readonly HashSet<ushort> _expandedPlayers =
-            new HashSet<ushort>();
 
         private string _connectedPlayersSignature =
             string.Empty;
@@ -65,9 +44,6 @@ namespace HKMP.List.UI
         private readonly Dictionary<string, InputField> _identityNoteFields =
             new Dictionary<string, InputField>(StringComparer.OrdinalIgnoreCase);
 
-        private readonly List<Action> _refreshActions =
-            new List<Action>();
-
         private sealed class DamageSetting
         {
             public string Name;
@@ -77,16 +53,15 @@ namespace HKMP.List.UI
 
         public ListAdminSettingsPanel(
             ListClientAddon addon,
-            Action onClose)
+            Action<string> showNotice)
         {
             _addon = addon;
-            _onClose = onClose;
+            _showNotice = showNotice;
 
             if (_addon != null)
             {
                 _addon.IdentityBundleFilesReceived +=
                     OnIdentityBundleFilesReceived;
-
             }
         }
 
@@ -128,12 +103,20 @@ namespace HKMP.List.UI
 
         public void Hide()
         {
+            ResetAccess();
 
             if (_rootObject != null)
             {
                 _rootObject.SetActive(
                     false);
             }
+        }
+
+        internal void Release()
+        {
+            if (_addon != null) _addon.IdentityBundleFilesReceived -= OnIdentityBundleFilesReceived;
+            if (_observedState != null) _observedState.SettingsProposalsChanged -= OnSettingsProposalsChanged;
+            _observedState = null;
         }
 
         internal void PumpPendingNetworkResults()
@@ -159,7 +142,7 @@ namespace HKMP.List.UI
                         .ToList();
 
                 _identityBundleFilesMessage = pendingBundle.Message ?? string.Empty;
-                UpdateStatus(_identityBundleFilesMessage);
+                _showNotice(_identityBundleFilesMessage);
             }
 
             bool refreshProposals;
@@ -247,7 +230,7 @@ namespace HKMP.List.UI
             if (connected && !authorized)
             {
                 CreateTextBlock(
-                    "Admin settings are hidden while connected to a server where you are not an administrator.",
+                    T("Admin settings are hidden while connected to a server where you are not an administrator."),
                     16,
                     TextAnchor.MiddleCenter,
                     MutedColor,
@@ -255,137 +238,47 @@ namespace HKMP.List.UI
                     0f,
                     0f);
 
-                UpdateStatus(string.Empty);
                 return;
             }
 
-            CreateHeader();
-
-            if (connected && authorized)
+            if (!connected && _section > 1) _section = 0;
+            var labels = new[] { T("Rules"), T("Damage"), T("Access"), T("Bans") };
+            var tabs = ActionRow.Create(_content);
+            int count = connected ? 4 : 2;
+            for (int i=0; i<count; i++)
+            {
+                int tab = i;
+                var button = ListUiFactory.CreateButton(tabs.transform,"Section",labels[tab],()=>
+                {
+                    ResetAccess();
+                    _section = tab;
+                    _content.anchoredPosition = new Vector2(_content.anchoredPosition.x,0);
+                    Refresh();
+                },14);
+                Chrome.Style(button,tab == _section,quiet:true);
+                if (tab == _section) button.GetComponentInChildren<Text>().color = Chrome.Gold;
+            }
+            if (_section == 0)
+            {
+                if (connected && _addon.State.IsHost) CreateSettingsProposalsSection();
+                Rules(connected);
+            }
+            if (_section == 1) Damage(connected);
+            if (_section == 2)
             {
                 CreateAdministratorsSection();
-                CreateIdentityBundleSection();
-
-                if (_addon.State.IsHost)
-                {
-                    CreateSettingsProposalsSection();
-                }
             }
-            else
+            if (_section == 3)
             {
-                CreateTextBlock(
-                    "These settings are saved locally and will be applied when you host. While connected to another host, only an authorized admin with permission can submit them as a suggestion.",
-                    13,
-                    TextAnchor.UpperLeft,
-                    MutedColor,
-                    0f,
-                    0f,
-                    0f);
-            }
-
-            CreateSectionHeader("SERVER SETTINGS");
-
-            if (!connected || (_addon != null && _addon.State != null && _addon.State.IsHost))
-            {
-                Button resetServerSettings =
-                    ListUiFactory.CreateButton(
-                        _content,
-                        "ResetServerSettings",
-                        "Reset server settings to defaults",
-                        delegate
-                        {
-                            if (!CanChangeSettings())
-                                return;
-
-                            SubmitSettings(ServerSettingsData.CreateDefault());
-                            Refresh();
-                        },
-                        13);
-                LayoutElement resetLayout =
-                    resetServerSettings.gameObject.AddComponent<LayoutElement>();
-                resetLayout.preferredHeight = 36f;
-                resetLayout.minHeight = 36f;
-                resetServerSettings.interactable = CanChangeSettings();
-            }
-
-            CreateToggle(
-                "PvP",
-                settings => settings.IsPvpEnabled,
-                (settings, value) => settings.IsPvpEnabled = value);
-
-            CreateToggle(
-                "Body damage",
-                settings => settings.IsBodyDamageEnabled,
-                (settings, value) => settings.IsBodyDamageEnabled = value);
-
-            CreateToggle(
-                "Always show map icons",
-                settings => settings.AlwaysShowMapIcons,
-                (settings, value) => settings.AlwaysShowMapIcons = value);
-
-            CreateToggle(
-                "Map icon with Wayward Compass only",
-                settings => settings.OnlyBroadcastMapIconWithWaywardCompass,
-                (settings, value) => settings.OnlyBroadcastMapIconWithWaywardCompass = value);
-
-            CreateToggle(
-                "Display names",
-                settings => settings.DisplayNames,
-                (settings, value) => settings.DisplayNames = value);
-
-            CreateToggle(
-                "Teams",
-                settings => settings.TeamsEnabled,
-                (settings, value) => settings.TeamsEnabled = value);
-
-            CreateToggle(
-                "Skins",
-                settings => settings.AllowSkins,
-                (settings, value) => settings.AllowSkins = value);
-
-            CreateToggle(
-                "Parries",
-                settings => settings.AllowParries,
-                (settings, value) => settings.AllowParries = value);
-
-            CreateSectionHeader(
-                "DAMAGE");
-
-            foreach (DamageSetting setting in GetDamageSettings())
-            {
-                CreateDamageRow(
-                    setting);
-            }
-
-            if (!connected || (_addon != null && _addon.State != null && _addon.State.IsHost))
-            {
-                Button resetDamage =
-                    ListUiFactory.CreateButton(
-                        _content,
-                        "ResetDamageSettings",
-                        "Reset damage values to defaults",
-                        ResetDamageSettings,
-                        13);
-
-                LayoutElement resetDamageLayout =
-                    resetDamage.gameObject.AddComponent<LayoutElement>();
-                resetDamageLayout.preferredHeight = 36f;
-                resetDamageLayout.minHeight = 36f;
-                resetDamage.interactable = CanChangeSettings();
-            }
-
-            if (connected && authorized)
-            {
-                CreateSectionHeader("BANNED IDENTITIES");
 
                 IReadOnlyList<AdminBanEntryView> bans =
                     _addon.State.GetAdminBans();
 
                 Button unbanAll =
                     ListUiFactory.CreateButton(
-                        _content,
+                        ActionRow.Create(_content).transform,
                         "UnbanAll",
-                        "Unban all",
+                        T("Unban all"),
                         delegate
                         {
                             try
@@ -394,16 +287,12 @@ namespace HKMP.List.UI
                             }
                             catch (Exception ex)
                             {
-                                UpdateStatus(
+                                _showNotice(
                                     "Could not send unban-all request: " + ex.Message);
                             }
                         },
                         14);
 
-                LayoutElement unbanAllLayout =
-                    unbanAll.gameObject.AddComponent<LayoutElement>();
-                unbanAllLayout.preferredWidth = 140f;
-                unbanAllLayout.minWidth = 120f;
                 unbanAll.interactable =
                     bans != null && bans.Count > 0 &&
                     _addon.State.Permissions.CanManageBans;
@@ -411,7 +300,7 @@ namespace HKMP.List.UI
                 if (bans == null || bans.Count == 0)
                 {
                     CreateTextBlock(
-                        "No banned identities.",
+                        T("No banned identities."),
                         15,
                         TextAnchor.MiddleLeft,
                         MutedColor,
@@ -431,7 +320,7 @@ namespace HKMP.List.UI
                 }
 
                 CreateTextBlock(
-                    "Bans are bound to the authorization fingerprint, not the current username.",
+                    T("Bans are bound to the authorization fingerprint, not the current username."),
                     13,
                     TextAnchor.UpperLeft,
                     MutedColor,
@@ -439,19 +328,101 @@ namespace HKMP.List.UI
                     0f,
                     0f);
             }
+        }
 
-            if (!connected)
+        private void Rules(bool connected)
+        {
+            var rules = SettingList(_content);
+            CreateToggle(
+                rules,
+                T("Allow PvP"),
+                settings => settings.IsPvpEnabled,
+                (settings, value) => settings.IsPvpEnabled = value);
+
+            CreateToggle(
+                rules,
+                T("Body damage"),
+                settings => settings.IsBodyDamageEnabled,
+                (settings, value) => settings.IsBodyDamageEnabled = value);
+
+            CreateToggle(
+                rules,
+                T("Always show map icons"),
+                settings => settings.AlwaysShowMapIcons,
+                (settings, value) => settings.AlwaysShowMapIcons = value);
+
+            CreateToggle(
+                rules,
+                T("Map icon with Wayward Compass only"),
+                settings => settings.OnlyBroadcastMapIconWithWaywardCompass,
+                (settings, value) => settings.OnlyBroadcastMapIconWithWaywardCompass = value);
+
+            CreateToggle(
+                rules,
+                T("Display names"),
+                settings => settings.DisplayNames,
+                (settings, value) => settings.DisplayNames = value);
+
+            CreateToggle(
+                rules,
+                T("Allow teams"),
+                settings => settings.TeamsEnabled,
+                (settings, value) => settings.TeamsEnabled = value);
+
+            CreateToggle(
+                rules,
+                T("Allow custom skins"),
+                settings => settings.AllowSkins,
+                (settings, value) => settings.AllowSkins = value);
+
+            CreateToggle(
+                rules,
+                T("Parries"),
+                settings => settings.AllowParries,
+                (settings, value) => settings.AllowParries = value);
+
+            if (!connected || (_addon != null && _addon.State != null && _addon.State.IsHost))
             {
-                UpdateStatus("Saved locally; changes will be applied when you host.");
+                Button resetServerSettings =
+                    ListUiFactory.CreateButton(
+                        ActionRow.Create(_content).transform,
+                        "ResetServerSettings",
+                        T("Reset server settings to defaults"),
+                        delegate
+                        {
+                            if (!CanChangeSettings())
+                                return;
+
+                            SubmitSettings(ServerSettingsData.CreateDefault());
+                            Refresh();
+                        },
+                        13);
+                resetServerSettings.interactable = CanChangeSettings();
             }
-            else if (_addon.State.IsHost)
+
+        }
+
+        private void Damage(bool connected)
+        {
+            var damage = SettingList(_content,14,6);
+            foreach (DamageSetting setting in GetDamageSettings())
             {
-                UpdateStatus("Host settings are applied immediately.");
+                CreateDamageRow(damage, setting);
             }
-            else
+
+            if (!connected || (_addon != null && _addon.State != null && _addon.State.IsHost))
             {
-                UpdateStatus("Settings are sent to the host for approval.");
+                Button resetDamage =
+                    ListUiFactory.CreateButton(
+                        ActionRow.Create(_content).transform,
+                        "ResetDamageSettings",
+                        T("Reset damage values to defaults"),
+                        ResetDamageSettings,
+                        13);
+
+                resetDamage.interactable = CanChangeSettings();
             }
+
         }
 
         private void EnsureCreated(
@@ -487,10 +458,7 @@ namespace HKMP.List.UI
                     0f,
                     0f);
 
-            _root.offsetMax =
-                new Vector2(
-                    0f,
-                    -48f);
+            _root.offsetMax = Vector2.zero;
 
             Image background =
                 _rootObject.AddComponent<Image>();
@@ -523,10 +491,7 @@ namespace HKMP.List.UI
                     1f,
                     1f);
 
-            scrollRect.offsetMin =
-                new Vector2(
-                    10f,
-                    44f);
+            scrollRect.offsetMin = new Vector2(10f, 8f);
 
             scrollRect.offsetMax =
                 new Vector2(
@@ -612,8 +577,7 @@ namespace HKMP.List.UI
             layout.childForceExpandHeight =
                 false;
 
-            layout.spacing =
-                3f;
+            layout.spacing = 6f;
 
             layout.padding =
                 new RectOffset(
@@ -635,45 +599,8 @@ namespace HKMP.List.UI
             _scroll.viewport =
                 scrollRect;
 
-            _scroll.content =
-                _content;
-
-            _status =
-                ListUiFactory.CreateText(
-                    _root,
-                    "Status",
-                    "",
-                    13,
-                    MutedColor,
-                    TextAnchor.MiddleLeft);
-
-            RectTransform statusRect =
-                _status.rectTransform;
-
-            statusRect.anchorMin =
-                new Vector2(
-                    0f,
-                    0f);
-
-            statusRect.anchorMax =
-                new Vector2(
-                    1f,
-                    0f);
-
-            statusRect.pivot =
-                new Vector2(
-                    0.5f,
-                    0f);
-
-            statusRect.sizeDelta =
-                new Vector2(
-                    0f,
-                    26f);
-
-            statusRect.anchoredPosition =
-                new Vector2(
-                    0f,
-                    6f);
+            _scroll.content = _content;
+            Chrome.ScrollbarFor(_scroll);
 
             _created = true;
         }
@@ -703,8 +630,8 @@ namespace HKMP.List.UI
             {
                 if (child != null)
                 {
-                    UnityEngine.Object.Destroy(
-                        child);
+                    child.SetActive(false);
+                    UnityEngine.Object.Destroy(child);
                 }
             }
 
@@ -712,7 +639,7 @@ namespace HKMP.List.UI
 
         internal void RefreshAdminPlayersOnly()
         {
-            if (!_created ||
+            if (!_created || _section != 2 ||
                 !_rootObject.activeSelf ||
                 _addon == null ||
                 _addon.State == null ||
@@ -818,13 +745,6 @@ namespace HKMP.List.UI
                 selectedTransform.IsChildOf(fieldTransform);
         }
 
-        internal void SetStatus(
-            string value)
-        {
-            UpdateStatus(
-                value ?? string.Empty);
-        }
-
         private void CreateSettingsProposalsSection()
         {
             if (_addon == null || _addon.State == null || !_addon.State.IsHost)
@@ -836,20 +756,19 @@ namespace HKMP.List.UI
                 _addon.State.GetSettingsProposals();
 
             int count = proposals == null ? 0 : proposals.Count;
-            GameObject headerRow = ListUiFactory.CreateObject(_content, "SettingsProposalsHeader");
-            ListUiFactory.AddLayoutElement(headerRow, 0f, 38f);
+            var headerRow = ActionRow.Create(_content);
 
             Button header = ListUiFactory.CreateButton(
                 headerRow.transform,
                 "Toggle",
-                "ADMIN SETTINGS SUGGESTIONS (" + count + ") " + (_showSettingsProposals ? "−" : "+"),
+                T("ADMIN SETTINGS SUGGESTIONS (") + count + ") " + (_showSettingsProposals ? "−" : "+"),
                 delegate
                 {
                     _showSettingsProposals = !_showSettingsProposals;
                     Refresh();
                 },
                 14);
-            ListUiFactory.SetFullStretch(header.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
+            Chrome.Style(header,_showSettingsProposals);
 
             if (!_showSettingsProposals)
             {
@@ -859,7 +778,7 @@ namespace HKMP.List.UI
             if (count == 0)
             {
                 CreateTextBlock(
-                    "No pending administrator suggestions.",
+                    T("No pending administrator suggestions."),
                     13,
                     TextAnchor.MiddleLeft,
                     MutedColor,
@@ -869,6 +788,7 @@ namespace HKMP.List.UI
                 return;
             }
 
+            var proposalList = SettingList(_content);
             foreach (ServerSettingsProposalData proposal in proposals)
             {
                 if (proposal == null || proposal.Settings == null)
@@ -876,21 +796,18 @@ namespace HKMP.List.UI
                     continue;
                 }
 
-                CreateSettingsProposalRow(proposal);
+                CreateSettingsProposalRow(proposalList, proposal);
             }
         }
 
         private void CreateSettingsProposalRow(
+            Transform parent,
             ServerSettingsProposalData proposal)
         {
             GameObject row = ListUiFactory.CreateObject(
-                _content,
+                parent,
                 "SettingsProposal_" + SanitizeId(proposal.ProposalId));
-            Image background = row.AddComponent<Image>();
-            background.sprite = ListUiFactory.WhiteSprite;
-            background.color = new Color(0.075f, 0.075f, 0.09f, 1f);
-            background.raycastTarget = false;
-            ListUiFactory.AddLayoutElement(row, 0f, 82f);
+            ListUiFactory.AddLayoutElement(row, 0f, 170f);
 
             string submitted = "";
             try
@@ -908,20 +825,20 @@ namespace HKMP.List.UI
             ServerSettingsData settings = proposal.Settings;
             string summary =
                 "PvP " + OnOff(settings.IsPvpEnabled) +
-                " · Body " + OnOff(settings.IsBodyDamageEnabled) +
-                " · Skins " + OnOff(settings.AllowSkins) +
-                " · Teams " + OnOff(settings.TeamsEnabled) +
-                " · Names " + OnOff(settings.DisplayNames) +
+                " · " + T("Body") + " " + OnOff(settings.IsBodyDamageEnabled) +
+                " · " + T("Skins") + " " + OnOff(settings.AllowSkins) +
+                " · " + T("Teams") + " " + OnOff(settings.TeamsEnabled) +
+                " · " + T("Names") + " " + OnOff(settings.DisplayNames) +
                 "\n" +
                 "Nail " + settings.NailDamage +
-                " · VS " + settings.VengefulSpiritDamage +
+                " · Vengeful Spirit " + settings.VengefulSpiritDamage +
                 " · Shade Soul " + settings.ShadeSoulDamage +
                 " · Descending Dark " + settings.DescendingDarkDamage;
 
             Text details = ListUiFactory.CreateText(
                 row.transform,
                 "Details",
-                "From " + (string.IsNullOrWhiteSpace(proposal.SubmitterUsername) ? "administrator" : proposal.SubmitterUsername) +
+                (string.IsNullOrWhiteSpace(proposal.SubmitterUsername) ? T("Administrator") : proposal.SubmitterUsername) +
                 (string.IsNullOrEmpty(submitted) ? "" : " · " + submitted) + "\n" + summary,
                 12,
                 TextColor,
@@ -942,22 +859,17 @@ namespace HKMP.List.UI
                     try
                     {
                         _addon.RespondToSettingsProposal(proposal.ProposalId, true);
-                        UpdateStatus("Approval sent to server.");
+                        _showNotice("Approval sent to server.");
                     }
                     catch (Exception ex)
                     {
-                        UpdateStatus("Could not approve suggestion: " + ex.Message);
+                        _showNotice("Could not approve suggestion: " + ex.Message);
                     }
                 },
                 18);
 
             ConfigureProposalActionButton(approve, 36f, 44f);
-            Image approveImage = approve.GetComponent<Image>();
-            if (approveImage != null) approveImage.color = new Color(0.12f, 0.42f, 0.20f, 1f);
-            ColorBlock approveColors = approve.colors;
-            approveColors.normalColor = new Color(0.12f, 0.42f, 0.20f, 1f);
-            approveColors.highlightedColor = new Color(0.18f, 0.58f, 0.27f, 1f);
-            approve.colors = approveColors;
+            approve.GetComponentInChildren<Text>().color = new Color(.63f,.91f,.70f);
 
             Button reject = ListUiFactory.CreateButton(
                 row.transform,
@@ -968,22 +880,17 @@ namespace HKMP.List.UI
                     try
                     {
                         _addon.RespondToSettingsProposal(proposal.ProposalId, false);
-                        UpdateStatus("Rejection sent to server.");
+                        _showNotice("Rejection sent to server.");
                     }
                     catch (Exception ex)
                     {
-                        UpdateStatus("Could not reject suggestion: " + ex.Message);
+                        _showNotice("Could not reject suggestion: " + ex.Message);
                     }
                 },
                 18);
 
             ConfigureProposalActionButton(reject, 36f, 4f);
-            Image rejectImage = reject.GetComponent<Image>();
-            if (rejectImage != null) rejectImage.color = new Color(0.46f, 0.12f, 0.14f, 1f);
-            ColorBlock rejectColors = reject.colors;
-            rejectColors.normalColor = new Color(0.46f, 0.12f, 0.14f, 1f);
-            rejectColors.highlightedColor = new Color(0.64f, 0.18f, 0.20f, 1f);
-            reject.colors = rejectColors;
+            reject.GetComponentInChildren<Text>().color = new Color(1,.76f,.70f);
         }
 
         private static void ConfigureProposalActionButton(
@@ -1079,56 +986,11 @@ namespace HKMP.List.UI
 
                 HKMP.List.ListMod.GlobalSettings.SavedAdminSettings = settings.Clone();
             }
-
-            if (!IsConnected())
-            {
-                UpdateStatus("Saved locally; changes will be applied when you host.");
-            }
-            else if (_addon.State != null && _addon.State.IsHost)
-            {
-                UpdateStatus("Settings sent to your hosted server.");
-            }
-            else
-            {
-                UpdateStatus("Settings suggestion sent to the host for approval.");
-            }
         }
 
         private static string OnOff(bool enabled)
         {
-            return enabled ? "ON" : "OFF";
-        }
-
-        private void CreateHeader()
-        {
-            GameObject row =
-                ListUiFactory.CreateObject(
-                    _content,
-                    "Header");
-
-            ListUiFactory.AddLayoutElement(
-                row,
-                0f,
-                29f);
-
-            Text title =
-                ListUiFactory.CreateText(
-                    row.transform,
-                    "Title",
-                    IsConnected() ? "ADMIN CONTROLS" : "SAVED HOST SETTINGS",
-                    20,
-                    TextColor,
-                    TextAnchor.MiddleLeft);
-
-            title.fontStyle =
-                FontStyle.Bold;
-
-            ListUiFactory.SetFullStretch(
-                title.rectTransform,
-                0f,
-                0f,
-                0f,
-                0f);
+            return enabled ? T("On") : T("Off");
         }
 
         private void CreateSectionHeader(
@@ -1143,7 +1005,7 @@ namespace HKMP.List.UI
             ListUiFactory.AddLayoutElement(
                 row,
                 0f,
-                24f);
+                36f);
 
             Text label =
                 ListUiFactory.CreateText(
@@ -1162,171 +1024,20 @@ namespace HKMP.List.UI
                 0f);
         }
 
-        private void CreateAdministratorsSection()
+        private void IdentityDetails(ListAdminPlayerView player)
         {
-            CreateSectionHeader(
-                "ADMINISTRATORS");
-
-            IReadOnlyList<ListAdminPlayerView> allPlayers =
-                _addon.State.GetAdminPlayers();
-
-            List<ListAdminPlayerView> administrators =
-                (allPlayers ?? new List<ListAdminPlayerView>())
-                    .Where(player => player != null && player.IsAuthorized)
-                    .OrderBy(player => player.Username, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(player => player.Id)
-                    .ToList();
-
-            if (administrators.Count == 0)
-            {
-                CreateTextBlock(
-                    "No connected administrators.",
-                    15,
-                    TextAnchor.MiddleLeft,
-                    MutedColor,
-                    0f,
-                    0f,
-                    0f);
-            }
-            else
-            {
-                foreach (ListAdminPlayerView player in administrators)
-                {
-                    CreateAdministratorRow(player);
-                }
-            }
-
-            _connectedPlayersSignature =
-                BuildConnectedPlayersSignature(administrators);
-        }
-
-        private void CreateAdministratorRow(
-            ListAdminPlayerView player)
-        {
-            bool expanded =
-                _expandedPlayers.Contains(player.Id);
-
-            float height =
-                expanded
-                    ? (player.IsHost ? 245f : 415f)
-                    : 48f;
-
-            GameObject row =
-                ListUiFactory.CreateObject(
-                    _content,
-                    "Administrator_" + player.Id);
-
-            ListUiFactory.AddLayoutElement(
-                row,
-                0f,
-                height);
-
-            Image background =
-                row.AddComponent<Image>();
-
-            background.sprite =
-                ListUiFactory.WhiteSprite;
-
-            background.color =
-                new Color(0.075f, 0.075f, 0.090f, 1f);
-
-            background.raycastTarget =
-                false;
-
-            string username =
-                string.IsNullOrWhiteSpace(player.Username)
-                    ? "Unknown administrator"
-                    : player.Username;
-
-            Text identity =
-                ListUiFactory.CreateText(
-                    row.transform,
-                    "Identity",
-                    username + "  ·  ID " + player.Id + "  ·  ADMIN",
-                    15,
-                    TextColor,
-                    TextAnchor.MiddleLeft);
-
-            RectTransform identityRect =
-                identity.rectTransform;
-
-            identityRect.anchorMin =
-                new Vector2(0f, 1f);
-
-            identityRect.anchorMax =
-                new Vector2(1f, 1f);
-
-            identityRect.pivot =
-                new Vector2(0f, 1f);
-
-            identityRect.offsetMin =
-                new Vector2(8f, -42f);
-
-            identityRect.offsetMax =
-                new Vector2(-48f, -6f);
-
-            CreateSmallActionButton(
-                row.transform,
-                "Expand",
-                expanded ? "▲" : "▼",
-                -16f,
-                delegate
-                {
-                    ToggleExpandedPlayer(player.Id);
-                });
-
-            if (!expanded)
-            {
-                return;
-            }
-
-            CreateDetailText(
-                row.transform,
-                "Permission",
-                player.IsAdminEnabled
-                    ? "Permission: HKMP authorized · HKMP.List administrator enabled"
-                    : "Permission: HKMP authorized · HKMP.List administrator access revoked",
-                12,
-                AccentColor,
-                8f,
-                -44f,
-                360f,
-                18f);
-
-            CreateDetailText(
-                row.transform,
-                "FingerprintLabel",
-                "authorized.json identity fingerprint",
-                11,
-                MutedColor,
-                8f,
-                -63f,
-                360f,
-                16f);
-
-            CreateDetailText(
-                row.transform,
-                "FingerprintValue",
-                string.IsNullOrWhiteSpace(player.AuthorizationFingerprint)
-                    ? "Unavailable"
-                    : player.AuthorizationFingerprint,
-                11,
-                AccentColor,
-                8f,
-                -79f,
-                360f,
-                18f);
-
+            CreateSectionHeader(T("Authorization fingerprint"));
+            CreateTextBlock(player.AuthorizationFingerprint,14,TextAnchor.MiddleLeft,MutedColor,0,0,0);
             Button copyKey =
                 ListUiFactory.CreateButton(
-                    row.transform,
+                    ActionRow.Create(_content).transform,
                     "CopyAuthorizationKey",
-                    "Copy authorized.json key",
+                    T("Copy authorized.json key"),
                     delegate
                     {
                         if (string.IsNullOrWhiteSpace(player.AuthorizationKey))
                         {
-                            UpdateStatus(
+                            _showNotice(
                                 "This administrator has no authorization key available to copy.");
                             return;
                         }
@@ -1334,7 +1045,7 @@ namespace HKMP.List.UI
                         try
                         {
                             GUIUtility.systemCopyBuffer = player.AuthorizationKey;
-                            UpdateStatus(
+                            _showNotice(
                                 string.Equals(
                                     GUIUtility.systemCopyBuffer,
                                     player.AuthorizationKey,
@@ -1344,34 +1055,11 @@ namespace HKMP.List.UI
                         }
                         catch (Exception ex)
                         {
-                            UpdateStatus(
+                            _showNotice(
                                 "Could not copy the authorization key: " + ex.Message);
                         }
                     },
                     11);
-
-            RectTransform copyKeyRect =
-                copyKey.GetComponent<RectTransform>();
-
-            copyKeyRect.anchorMin =
-                new Vector2(0f, 1f);
-
-            copyKeyRect.anchorMax =
-                new Vector2(0f, 1f);
-
-            copyKeyRect.pivot =
-                new Vector2(0f, 1f);
-
-            copyKeyRect.sizeDelta =
-                new Vector2(GetResponsiveControlButtonWidth(), 22f);
-
-            copyKeyRect.anchoredPosition =
-                new Vector2(8f, -99f);
-
-            ConfigureSingleLineButtonText(
-                copyKey,
-                8,
-                11);
 
             copyKey.interactable =
                 !string.IsNullOrWhiteSpace(player.AuthorizationKey);
@@ -1380,49 +1068,10 @@ namespace HKMP.List.UI
                 _addon.State.Permissions.CanManageIdentityData &&
                 !string.IsNullOrWhiteSpace(player.AuthorizationFingerprint);
 
-            CreateDetailText(
-                row.transform,
-                "IdentityNoteLabel",
-                "ADMIN NOTE FOR THIS authorized.json IDENTITY",
-                10,
-                MutedColor,
-                8f,
-                -124f,
-                GetResponsiveControlButtonWidth(),
-                16f);
-
-            InputField identityNote =
-                ListUiFactory.CreateInputField(
-                    row.transform,
-                    "IdentityNote",
-                    player.AuthorizationNote ?? string.Empty,
-                    "Note about this administrator identity...",
-                    12,
-                    value =>
-                        OnIdentityNoteChanged(
-                            player.AuthorizationFingerprint,
-                            value));
-
-            RectTransform identityNoteRect =
-                identityNote.GetComponent<RectTransform>();
-
-            identityNoteRect.anchorMin =
-                new Vector2(0f, 1f);
-
-            identityNoteRect.anchorMax =
-                new Vector2(0f, 1f);
-
-            identityNoteRect.pivot =
-                new Vector2(0f, 1f);
-
-            identityNoteRect.sizeDelta =
-                new Vector2(
-                    GetResponsiveControlButtonWidth(),
-                    34f);
-
-            identityNoteRect.anchoredPosition =
-                new Vector2(8f, -143f);
-
+            CreateSectionHeader(T("Administrator note"));
+            var identityNote = ListUiFactory.CreateInputField(_content,"IdentityNote",player.AuthorizationNote,
+                "…",14,value=>OnIdentityNoteChanged(player.AuthorizationFingerprint,value));
+            ListUiFactory.AddLayoutElement(identityNote.gameObject,0,68);
             identityNote.interactable =
                 canEditIdentityNotes;
 
@@ -1432,232 +1081,6 @@ namespace HKMP.List.UI
                     identityNote;
             }
 
-            ushort localPlayerId;
-            bool hasLocalPlayerId = _addon.State.TryGetLocalPlayerId(out localPlayerId);
-            bool editingSelf = hasLocalPlayerId && localPlayerId == player.Id;
-            AdminPermissions localPermissions = _addon.State.Permissions;
-            bool canManagePermissions = _addon.State.IsHost ||
-                (localPermissions != null && localPermissions.CanManageAdministrators);
-            bool canEditPermissions =
-                canManagePermissions &&
-                !editingSelf &&
-                !player.IsHost &&
-                !string.IsNullOrWhiteSpace(player.AuthorizationFingerprint);
-
-            if (player.IsHost)
-            {
-                CreateDetailText(
-                    row.transform,
-                    "RoleHeader",
-                    "HOST ROLE — LOCKED",
-                    10,
-                    AccentColor,
-                    8f,
-                    -181f,
-                    GetResponsiveControlButtonWidth(),
-                    16f);
-
-                CreateDetailText(
-                    row.transform,
-                    "HostRoleExplanation",
-                    "Host access is fixed and cannot be revoked.",
-                    11,
-                    MutedColor,
-                    8f,
-                    -201f,
-                    GetResponsiveControlButtonWidth(),
-                    30f);
-
-                return;
-            }
-
-            CreateDetailText(
-                row.transform,
-                "RoleHeader",
-                canEditPermissions
-                    ? "ADMIN PERMISSIONS"
-                    : "ADMIN PERMISSIONS — READ ONLY",
-                10,
-                AccentColor,
-                8f,
-                -181f,
-                GetResponsiveControlButtonWidth(),
-                16f);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanKickPlayers",
-                "Kick players",
-                p => p.CanKickPlayers,
-                (p, value) => p.CanKickPlayers = value,
-                -200f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanBanPlayers",
-                "Ban players",
-                p => p.CanBanPlayers,
-                (p, value) => p.CanBanPlayers = value,
-                -225f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanManageBans",
-                "Manage bans",
-                p => p.CanManageBans,
-                (p, value) => p.CanManageBans = value,
-                -250f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanChangeServerSettings",
-                "Change server settings",
-                p => p.CanChangeServerSettings,
-                (p, value) =>
-                {
-                    p.CanChangeServerSettings = value;
-                    if (!value)
-                    {
-                        p.CanChangeServerSettingsDirectly = false;
-                    }
-                },
-                -275f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanChangeServerSettingsDirectly",
-                "Apply host settings directly (no request)",
-                p => p.CanChangeServerSettingsDirectly,
-                (p, value) =>
-                {
-                    p.CanChangeServerSettingsDirectly = value;
-                    if (value)
-                    {
-                        p.CanChangeServerSettings = true;
-                    }
-                },
-                -300f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanManageIdentityData",
-                "Manage identity data",
-                p => p.CanManageIdentityData,
-                (p, value) => p.CanManageIdentityData = value,
-                -325f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanManageTeamLeaders",
-                "Manage teams",
-                p => p.CanManageTeamLeaders,
-                (p, value) => p.CanManageTeamLeaders = value,
-                -350f,
-                canEditPermissions);
-
-            CreateAdministratorPermissionToggle(
-                row.transform,
-                player,
-                "CanManageAdministrators",
-                "Manage admin permissions",
-                p => p.CanManageAdministrators,
-                (p, value) => p.CanManageAdministrators = value,
-                -375f,
-                canEditPermissions && _addon.State.IsHost);
-        }
-
-        private void CreateAdministratorPermissionToggle(
-            Transform parent,
-            ListAdminPlayerView player,
-            string name,
-            string caption,
-            Func<AdminPermissions, bool> getter,
-            Action<AdminPermissions, bool> setter,
-            float y,
-            bool canEdit)
-        {
-            AdminPermissions snapshot =
-                (player.Permissions ?? AdminPermissions.NoAccess()).Clone();
-
-            bool enabled =
-                getter(snapshot);
-
-            Button button =
-                ListUiFactory.CreateButton(
-                    parent,
-                    "Role_" + name,
-                    caption + ": " + (enabled ? "ON" : "OFF"),
-                    delegate
-                    {
-                        if (!canEdit || _addon == null)
-                        {
-                            return;
-                        }
-
-                        AdminPermissions updated =
-                            snapshot.Clone();
-
-                        setter(
-                            updated,
-                            !enabled);
-
-                        try
-                        {
-                            _addon.SetAdminPermissions(
-                                player.AuthorizationFingerprint,
-                                updated);
-
-                            UpdateStatus(
-                                caption + " permission change requested.");
-                        }
-                        catch (Exception ex)
-                        {
-                            UpdateStatus(
-                                "Permission update failed: " + ex.Message);
-                        }
-                    },
-                    11);
-
-            RectTransform rect =
-                button.GetComponent<RectTransform>();
-
-            rect.anchorMin =
-                new Vector2(0f, 1f);
-
-            rect.anchorMax =
-                new Vector2(0f, 1f);
-
-            rect.pivot =
-                new Vector2(0f, 1f);
-
-            rect.sizeDelta =
-                new Vector2(
-                    GetResponsiveControlButtonWidth(),
-                    22f);
-
-            rect.anchoredPosition =
-                new Vector2(8f, y);
-
-            ConfigureSingleLineButtonText(
-                button,
-                9,
-                11);
-
-            button.interactable =
-                canEdit;
         }
 
         private void CreateIdentityBundleSection()
@@ -1668,10 +1091,10 @@ namespace HKMP.List.UI
                 return;
             }
 
-            CreateSectionHeader("IDENTITY DATA TRANSFER");
+            CreateSectionHeader(T("IDENTITY DATA TRANSFER"));
 
             CreateTextBlock(
-                "Bundles contain authorization identity data. Keep exported files private. Import merges records by fingerprint and does not change HKMP permissions.",
+                T("Bundles contain authorization identity data. Keep exported files private. Import merges records by fingerprint and does not change HKMP permissions."),
                 12,
                 TextAnchor.MiddleLeft,
                 MutedColor,
@@ -1679,28 +1102,28 @@ namespace HKMP.List.UI
                 0f,
                 0f);
 
-            CreateResponsiveActionButton(
+            var transfer = ActionRow.Create(_content);
+            ListUiFactory.CreateButton(transfer.transform,
                 "ExportIdentityBundle",
-                "Export authorization identities",
+                T("Export authorization identities"),
                 delegate
                 {
                     try
                     {
                         _addon.RequestIdentityBundleAction(
                             AdminIdentityBundleAction.ExportBundle);
-                        UpdateStatus("Identity bundle export requested.");
+                        _showNotice("Identity bundle export requested.");
                     }
                     catch (Exception ex)
                     {
-                        UpdateStatus("Could not request identity bundle export: " + ex.Message);
+                        _showNotice("Could not request identity bundle export: " + ex.Message);
                     }
                 },
-                38f,
-                13);
+                17);
 
-            CreateResponsiveActionButton(
+            ListUiFactory.CreateButton(transfer.transform,
                 "ListIdentityBundles",
-                "List importable identity bundles",
+                T("List importable identity bundles"),
                 delegate
                 {
                     _identityBundleFiles.Clear();
@@ -1709,22 +1132,21 @@ namespace HKMP.List.UI
                     {
                         _addon.RequestIdentityBundleAction(
                             AdminIdentityBundleAction.ListBundles);
-                        UpdateStatus("Searching HKMP.List/IdentityBundles for importable files.");
+                        _showNotice("Searching HKMP.List/IdentityBundles for importable files.");
                     }
                     catch (Exception ex)
                     {
-                        UpdateStatus("Could not list identity bundles: " + ex.Message);
+                        _showNotice("Could not list identity bundles: " + ex.Message);
                     }
 
                     Refresh();
                 },
-                38f,
-                13);
+                17);
 
             if (!string.IsNullOrWhiteSpace(_identityBundleFilesMessage))
             {
                 CreateTextBlock(
-                    _identityBundleFilesMessage,
+                    Locale.Status(_identityBundleFilesMessage),
                     12,
                     TextAnchor.MiddleLeft,
                     MutedColor,
@@ -1737,9 +1159,9 @@ namespace HKMP.List.UI
             {
                 string selectedFile = fileName;
 
-                CreateResponsiveActionButton(
+                ListUiFactory.CreateButton(ActionRow.Create(_content).transform,
                     "Import_" + SanitizeId(selectedFile),
-                    "Import: " + selectedFile,
+                    T("Import: ") + selectedFile,
                     delegate
                     {
                         try
@@ -1747,105 +1169,15 @@ namespace HKMP.List.UI
                             _addon.RequestIdentityBundleAction(
                                 AdminIdentityBundleAction.ImportBundle,
                                 selectedFile);
-                            UpdateStatus("Import requested for " + selectedFile + ".");
+                            _showNotice(T("Import: ") + selectedFile);
                         }
                         catch (Exception ex)
                         {
-                            UpdateStatus("Could not import identity bundle: " + ex.Message);
+                            _showNotice("Could not import identity bundle: " + ex.Message);
                         }
                     },
-                    34f,
-                    12);
+                    17);
             }
-        }
-
-        private void CreateDetailText(
-            Transform parent,
-            string name,
-            string value,
-            int fontSize,
-            Color color,
-            float x,
-            float y,
-            float width,
-            float height)
-        {
-            Text text = ListUiFactory.CreateText(
-                parent,
-                name,
-                value,
-                fontSize,
-                color,
-                TextAnchor.UpperLeft);
-
-            RectTransform rect = text.rectTransform;
-            rect.anchorMin = new Vector2(0f, 1f);
-            rect.anchorMax = new Vector2(0f, 1f);
-            rect.pivot = new Vector2(0f, 1f);
-            rect.sizeDelta = new Vector2(width, height);
-            rect.anchoredPosition = new Vector2(x, y);
-        }
-
-        private void CreateSmallActionButton(
-            Transform parent,
-            string name,
-            string caption,
-            float x,
-            UnityEngine.Events.UnityAction action)
-        {
-            Button button =
-                ListUiFactory.CreateButton(
-                    parent,
-                    name,
-                    caption,
-                    action,
-                    13);
-
-            RectTransform rect =
-                button.GetComponent<RectTransform>();
-
-            rect.anchorMin =
-                new Vector2(
-                    1f,
-                    1f);
-
-            rect.anchorMax =
-                new Vector2(
-                    1f,
-                    1f);
-
-            rect.pivot =
-                new Vector2(
-                    1f,
-                    1f);
-
-            rect.sizeDelta =
-                new Vector2(
-                    30f,
-                    30f);
-
-            rect.anchoredPosition =
-                new Vector2(
-                    x,
-                    -9f);
-        }
-
-        private void ToggleExpandedPlayer(
-            ushort playerId)
-        {
-            if (_expandedPlayers.Contains(
-                    playerId))
-            {
-                _expandedPlayers.Remove(
-                    playerId);
-            }
-            else
-            {
-                _expandedPlayers.Add(
-                    playerId);
-            }
-
-            Refresh();
         }
 
         private static string BuildConnectedPlayersSignature(
@@ -1860,7 +1192,7 @@ namespace HKMP.List.UI
             return string.Join(
                 "|",
                 players
-                    .Where(x => x != null && x.IsAuthorized)
+                    .Where(x => x != null)
                     .OrderBy(x => x.Id)
                     .Select(
                         x =>
@@ -1881,178 +1213,22 @@ namespace HKMP.List.UI
         }
 
         private void CreateToggle(
+            Transform parent,
             string caption,
             Func<ServerSettingsData, bool> getter,
             Action<ServerSettingsData, bool> setter)
         {
-            GameObject row =
-                ListUiFactory.CreateObject(
-                    _content,
-                    "Toggle_" + caption);
-
-            ListUiFactory.AddLayoutElement(
-                row,
-                0f,
-                40f);
-
-            ServerSettingsData settings = GetEditableSettings();
-
-            bool enabled =
-                settings != null && getter(settings);
-
-            Button button =
-                ListUiFactory.CreateButton(
-                    row.transform,
-                    "Button",
-                    caption + ": " + (enabled ? "ON" : "OFF"),
-                    delegate
-                    {
-                        if (!CanChangeSettings())
-                        {
-                            return;
-                        }
-
-                        ServerSettingsData current = GetEditableSettings();
-                        if (current == null)
-                        {
-                            return;
-                        }
-
-                        setter(current, !getter(current));
-                        SubmitSettings(current);
-                        Refresh();
-                    },
-                    13);
-
-            RectTransform rect =
-                button.GetComponent<RectTransform>();
-
-            rect.anchorMin =
-                new Vector2(0f, 0f);
-
-            rect.anchorMax =
-                new Vector2(0f, 1f);
-
-            rect.pivot =
-                new Vector2(0f, 0.5f);
-
-            rect.sizeDelta =
-                new Vector2(
-                    GetResponsiveControlButtonWidth(),
-                    0f);
-
-            rect.anchoredPosition =
-                new Vector2(4f, 0f);
-
-            ConfigureSingleLineButtonText(
-                button,
-                9,
-                13);
-
-            button.interactable = CanChangeSettings();
-        }
-
-        private Button CreateResponsiveActionButton(
-            string name,
-            string caption,
-            UnityEngine.Events.UnityAction action,
-            float rowHeight,
-            int fontSize)
-        {
-            GameObject row =
-                ListUiFactory.CreateObject(
-                    _content,
-                    name + "_Row");
-
-            ListUiFactory.AddLayoutElement(
-                row,
-                0f,
-                rowHeight);
-
-            Button button =
-                ListUiFactory.CreateButton(
-                    row.transform,
-                    name,
-                    caption,
-                    action,
-                    fontSize);
-
-            RectTransform rect =
-                button.GetComponent<RectTransform>();
-
-            rect.anchorMin =
-                new Vector2(0f, 0f);
-
-            rect.anchorMax =
-                new Vector2(0f, 1f);
-
-            rect.pivot =
-                new Vector2(0f, 0.5f);
-
-            rect.sizeDelta =
-                new Vector2(
-                    GetResponsiveControlButtonWidth(),
-                    0f);
-
-            rect.anchoredPosition =
-                new Vector2(4f, 0f);
-
-            ConfigureSingleLineButtonText(
-                button,
-                8,
-                fontSize);
-
-            return button;
-        }
-
-        private float GetResponsiveControlButtonWidth()
-        {
-            float panelWidth =
-                _root == null
-                    ? 600f
-                    : _root.rect.width;
-
-            if (panelWidth <= 1f)
+            var settings = GetEditableSettings();
+            Chrome.Setting(parent,caption,settings != null && getter(settings),CanChangeSettings(),()=>
             {
-                panelWidth = 600f;
-            }
-
-            return Mathf.Clamp(
-                panelWidth * 0.52f,
-                220f,
-                360f);
+                if (!CanChangeSettings()) return;
+                var current = GetEditableSettings();
+                if (current == null) return;
+                setter(current,!getter(current));
+                SubmitSettings(current);
+                Refresh();
+            });
         }
-
-        private static void ConfigureSingleLineButtonText(
-          Button button,
-          int minimumFontSize,
-          int maximumFontSize)
-        {
-            if (button == null)
-            {
-                return;
-            }
-
-            Text label =
-                button.GetComponentInChildren<Text>();
-
-            if (label == null)
-            {
-                return;
-            }
-
-            label.resizeTextForBestFit = false;
-            label.fontSize =
-                Mathf.Max(minimumFontSize, maximumFontSize);
-            label.horizontalOverflow =
-                HorizontalWrapMode.Overflow;
-
-            label.verticalOverflow =
-                VerticalWrapMode.Truncate;
-            label.alignment =
-                TextAnchor.MiddleLeft;
-        }
-
 
         private void OnIdentityNoteChanged(
             string authorizationFingerprint,
@@ -2073,7 +1249,7 @@ namespace HKMP.List.UI
             }
             catch (Exception ex)
             {
-                UpdateStatus(
+                _showNotice(
                     "Could not save administrator identity note: " + ex.Message);
             }
         }
@@ -2089,7 +1265,7 @@ namespace HKMP.List.UI
             ServerSettingsData defaults = ServerSettingsData.CreateDefault();
             if (current == null || defaults == null)
             {
-                UpdateStatus("Damage settings could not be reset.");
+                _showNotice("Damage settings could not be reset.");
                 return;
             }
 
@@ -2111,15 +1287,16 @@ namespace HKMP.List.UI
 
             SubmitSettings(current);
             Refresh();
-            UpdateStatus("Damage values restored to their defaults.");
+            _showNotice("Damage values restored to their defaults.");
         }
 
         private void CreateDamageRow(
+            Transform parent,
             DamageSetting setting)
         {
             GameObject row =
                 ListUiFactory.CreateObject(
-                    _content,
+                    parent,
                     "Damage_" +
                     setting.Name);
 
@@ -2135,8 +1312,7 @@ namespace HKMP.List.UI
             layout.childAlignment =
                 TextAnchor.MiddleLeft;
 
-            layout.childControlWidth =
-                false;
+            layout.childControlWidth = true;
 
             layout.childControlHeight =
                 true;
@@ -2163,8 +1339,8 @@ namespace HKMP.List.UI
                 label.gameObject.AddComponent<
                     LayoutElement>();
 
-            labelLayout.preferredWidth =
-                230f;
+            labelLayout.preferredWidth = 200f;
+            labelLayout.flexibleWidth = 1;
 
             labelLayout.minWidth =
                 160f;
@@ -2299,7 +1475,7 @@ namespace HKMP.List.UI
             ListUiFactory.AddLayoutElement(
                 row,
                 0f,
-                62f);
+                114f);
 
             HorizontalLayoutGroup layout =
                 row.AddComponent<
@@ -2308,8 +1484,7 @@ namespace HKMP.List.UI
             layout.childAlignment =
                 TextAnchor.MiddleCenter;
 
-            layout.childControlWidth =
-                false;
+            layout.childControlWidth = true;
 
             layout.childControlHeight =
                 true;
@@ -2329,7 +1504,7 @@ namespace HKMP.List.UI
                     "Info",
                     (string.IsNullOrWhiteSpace(
                         ban.Username)
-                        ? "Unknown player"
+                        ? T("Unknown player")
                         : ban.Username) +
                     "\n" +
                     ban.AuthorizationFingerprint,
@@ -2354,7 +1529,7 @@ namespace HKMP.List.UI
                 ListUiFactory.CreateButton(
                     row.transform,
                     "Unban",
-                    "Unban",
+                    T("Unban"),
                     delegate
                     {
                         try
@@ -2364,7 +1539,7 @@ namespace HKMP.List.UI
                         }
                         catch
                         {
-                            UpdateStatus(
+                            _showNotice(
                                 "Could not send unban request.");
                         }
                     },
@@ -2392,41 +1567,7 @@ namespace HKMP.List.UI
             float bottom,
             float right)
         {
-            GameObject row =
-                ListUiFactory.CreateObject(
-                    _content,
-                    "TextBlock");
-
-            ListUiFactory.AddLayoutElement(
-                row,
-                0f,
-                44f);
-
-            Text text =
-                ListUiFactory.CreateText(
-                    row.transform,
-                    "Text",
-                    value,
-                    fontSize,
-                    color,
-                    alignment);
-
-            ListUiFactory.SetFullStretch(
-                text.rectTransform,
-                left + 4f,
-                bottom,
-                right + 4f,
-                0f);
-        }
-
-        private void UpdateStatus(
-            string value)
-        {
-            if (_status != null)
-            {
-                _status.text =
-                    value ?? string.Empty;
-            }
+            ListUiFactory.CreateText(_content,"Text",value,fontSize,color,alignment);
         }
 
         private static string SanitizeId(
