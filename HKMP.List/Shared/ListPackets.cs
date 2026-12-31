@@ -63,7 +63,7 @@ namespace HKMP.List.Shared
 
     public static class ListProtocol
     {
-        public const byte Version = 16;
+        public const byte Version = 17;
         internal static string Release => typeof(ListProtocol).Assembly.GetName().Version.ToString();
         public const int MaxUsernameLength = 20;
         public const int MaxNoteLength = 4096;
@@ -1099,7 +1099,8 @@ namespace HKMP.List.Shared
         SetTeamSkinLock = 3,
         KickTeamMember = 4,
         AssignPlayerToTeam = 5,
-        SetTeamChangesLock = 6
+        SetTeamChangesLock = 6,
+        SetLeaderSkinPermission = 7
     }
 
     public sealed class TeamManagementActionData : IPacketData
@@ -1149,6 +1150,7 @@ namespace HKMP.List.Shared
         public bool HasTeamSkin { get; set; }
         public byte TeamSkinId { get; set; }
         public bool IsSkinLocked { get; set; }
+        public bool LeaderCanEditSkin { get; set; } = true;
         public long SkinUpdatedAtUtcTicks { get; set; }
 
         public TeamSettingsEntryData Clone()
@@ -1163,6 +1165,7 @@ namespace HKMP.List.Shared
                 HasTeamSkin = HasTeamSkin,
                 TeamSkinId = TeamSkinId,
                 IsSkinLocked = IsSkinLocked && HasTeamSkin,
+                LeaderCanEditSkin = LeaderCanEditSkin,
                 SkinUpdatedAtUtcTicks = SkinUpdatedAtUtcTicks
             };
         }
@@ -1209,6 +1212,7 @@ namespace HKMP.List.Shared
                 packet.Write(entry.HasTeamSkin);
                 packet.Write(entry.TeamSkinId);
                 packet.Write(entry.IsSkinLocked && entry.HasTeamSkin);
+                packet.Write(entry.LeaderCanEditSkin);
                 packet.Write(entry.SkinUpdatedAtUtcTicks);
             }
         }
@@ -1235,6 +1239,7 @@ namespace HKMP.List.Shared
                     HasTeamSkin = packet.ReadBool(),
                     TeamSkinId = packet.ReadByte(),
                     IsSkinLocked = packet.ReadBool(),
+                    LeaderCanEditSkin = packet.ReadBool(),
                     SkinUpdatedAtUtcTicks = packet.ReadLong()
                 };
 

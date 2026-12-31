@@ -13,9 +13,11 @@ internal sealed partial class FunRuntime : IDisposable
     private readonly Dictionary<ushort,TrailStyle> styles = new();
     private sealed class PlayerTrail
     {
-        internal TrailRenderer Renderer;
+        internal LineRenderer Renderer;
+        internal Renderer Body;
+        internal TrailAnchor Anchor;
         internal Vector3 Position;
-        internal (int Length,int Width,int Rgb) Style;
+        internal (int Length,int Width,int Rgb,bool Behind) Style;
     }
     private readonly Dictionary<Transform,PlayerTrail> trails = new();
     private readonly Dictionary<Transform,(Vector3 position,Quaternion rotation)> poses = new();
@@ -24,10 +26,14 @@ internal sealed partial class FunRuntime : IDisposable
     private Material material;
     private bool movement, spells, parry, slashHits;
 
-    internal void Style(ushort actor,TrailStyle style)
+    internal bool HasTrail(ushort actor) => styles.TryGetValue(actor,out var style) && style.Enabled;
+
+    internal bool Style(ushort actor,TrailStyle style)
     {
+        bool previous = HasTrail(actor);
         if (style == null) styles.Remove(actor);
         else styles[actor] = style;
+        return previous != HasTrail(actor);
     }
 
     internal static Color Tint(int rgb) => new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255);
@@ -96,6 +102,9 @@ internal sealed partial class FunRuntime : IDisposable
             {
                 if (!player.IsInLocalScene || !player.PlayerObject || !player.PlayerObject.activeInHierarchy) continue;
                 styles.TryGetValue(player.Id,out var style);
+                var hidden = ListMod.GlobalSettings.HiddenTrails;
+                if (style != null && hidden.Count != 0 && addon.State.TryGetPlayer(player.Id,out var view) &&
+                    hidden.Contains(ListGlobalSettings.TrailKey(view))) style = null;
                 Actor(player.PlayerObject.transform,player.PlayerContainer ? player.PlayerContainer.transform : null,style);
             }
         }
@@ -171,30 +180,33 @@ internal sealed partial class FunRuntime : IDisposable
             var obj = new GameObject("List Trail");
             obj.layer = actor.gameObject.layer;
             obj.transform.SetParent(actor,false);
-            obj.transform.localPosition = new Vector3(0,-.3f,-.02f);
-            var created = obj.AddComponent<TrailRenderer>();
+            var created = obj.AddComponent<LineRenderer>();
+            created.useWorldSpace = true;
+            created.positionCount = 0;
             created.sharedMaterial = material;
-            created.minVertexDistance = .06f;
-            created.numCapVertices = 4;
-            created.numCornerVertices = 3;
             created.endWidth = 0;
-            var renderer = actor.GetComponent<Renderer>();
-            if (renderer) created.sortingLayerID = renderer.sortingLayerID;
-            created.sortingOrder = (renderer ? renderer.sortingOrder : 0)+1;
-            trails[actor] = current = new PlayerTrail { Renderer=created, Position=position };
+            created.numCapVertices = 10;
+            created.numCornerVertices = 5;
+            var anchor = obj.AddComponent<TrailAnchor>();
+            anchor.Bind(actor,created);
+            trails[actor] = current = new PlayerTrail { Renderer=created, Anchor=anchor, Body=actor.GetComponent<Renderer>(), Position=position };
         }
         var trail = current.Renderer;
-        if ((current.Position-position).sqrMagnitude > 64) trail.Clear();
+        if (!current.Body) current.Body = actor.GetComponent<Renderer>();
+        var body = current.Body;
+        if (body)
+        {
+            if (trail.sortingLayerID != body.sortingLayerID) trail.sortingLayerID = body.sortingLayerID;
+            if (trail.sortingOrder != body.sortingOrder) trail.sortingOrder = body.sortingOrder;
+        }
+        if ((current.Position-position).sqrMagnitude > 64 || current.Style.Behind != style.Behind) current.Anchor.Clear();
         current.Position = position;
-        var next = (style.Length,style.Width,style.Rgb);
+        current.Anchor.Style = style;
+        var next = (style.Length,style.Width,style.Rgb,style.Behind);
         if (current.Style == next) return;
         current.Style = next;
-        trail.time = style.Length*.01f;
         trail.startWidth = style.Width*.01f;
-        var color = Tint(style.Rgb);
-        trail.startColor = color;
-        color.a = 0;
-        trail.endColor = color;
+        trail.startColor = trail.endColor = Tint(style.Rgb);
     }
 
     private void Cleanup()

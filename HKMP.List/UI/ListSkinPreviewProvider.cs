@@ -16,9 +16,6 @@ namespace HKMP.List.UI
         private static readonly Dictionary<byte, Texture2D> CustomTextures =
             new Dictionary<byte, Texture2D>();
 
-        private static readonly Dictionary<string, Sprite> Sprites =
-            new Dictionary<string, Sprite>();
-
         private static readonly HashSet<Texture2D> OwnedTextures =
             new HashSet<Texture2D>();
 
@@ -30,115 +27,16 @@ namespace HKMP.List.UI
             FindDefaultTexture(api);
         }
 
-        public static Sprite GetPreview(
-            IClientApi api,
-            byte skinId,
-            HKMP.List.ListSkinPreviewMode mode)
-        {
-            string key =
-                skinId.ToString() +
-                ":" +
-                mode.ToString();
-
-            lock (Gate)
-            {
-                Sprite cached;
-                if (Sprites.TryGetValue(key, out cached) &&
-                    cached != null)
-                {
-                    return cached;
-                }
-            }
-
-            Texture2D texture =
-                GetSkinTexture(
-                    api,
-                    skinId);
-
-            if (texture == null)
-            {
-                return null;
-            }
-
-            tk2dSpriteDefinition definition =
-                GetReferenceDefinition(
-                    api,
-                    mode);
-
-            Sprite sprite;
-
-            if (definition != null)
-            {
-                Rect rect;
-
-                if (TryGetTextureRect(
-                        definition,
-                        texture,
-                        out rect))
-                {
-                    sprite =
-                        Sprite.Create(
-                            texture,
-                            rect,
-                            new Vector2(
-                                0.5f,
-                                0.5f),
-                            64f);
-
-                    sprite.name =
-                        "HKMP.List.Skin." +
-                        key;
-                }
-                else
-                {
-                    sprite =
-                        CreateFullTextureSprite(
-                            texture,
-                            key);
-                }
-            }
-            else
-            {
-                sprite =
-                    CreateFullTextureSprite(
-                        texture,
-                        key);
-            }
-
-            if (sprite == null)
-            {
-                return null;
-            }
-
-            lock (Gate)
-            {
-                if (OwnedTextures.Contains(texture))
-                {
-                    texture.filterMode = FilterMode.Point;
-                    texture.wrapMode = TextureWrapMode.Clamp;
-                }
-
-                Sprites[key] = sprite;
-            }
-
-            return sprite;
-        }
-
         public static void ClearCache()
         {
+            SkinThumbnails.Dispose();
+            ClearSourceTextures();
+        }
+
+        internal static void ClearSourceTextures()
+        {
             lock (Gate)
             {
-                foreach (Sprite sprite in Sprites.Values)
-                {
-                    if (sprite != null)
-                    {
-                        UnityEngine.Object.Destroy(
-                            sprite);
-                    }
-                }
-
-                Sprites.Clear();
-
                 foreach (Texture2D texture in OwnedTextures)
                 {
                     if (texture != null)
@@ -154,7 +52,7 @@ namespace HKMP.List.UI
             }
         }
 
-        private static Texture2D GetSkinTexture(
+        internal static Texture2D GetSkinTexture(
             IClientApi api,
             byte skinId)
         {
@@ -577,7 +475,7 @@ namespace HKMP.List.UI
             return null;
         }
 
-        private static GameObject FindReferencePlayer(
+        internal static GameObject FindReferencePlayer(
             IClientApi api)
         {
             try
@@ -615,7 +513,7 @@ namespace HKMP.List.UI
             return null;
         }
 
-        private static tk2dSpriteDefinition GetReferenceDefinition(
+        internal static tk2dSpriteDefinition GetReferenceDefinition(
             IClientApi api,
             HKMP.List.ListSkinPreviewMode mode)
         {
@@ -723,7 +621,7 @@ namespace HKMP.List.UI
             }
         }
 
-        private static tk2dSpriteDefinition GetFirstFrameDefinition(
+        internal static tk2dSpriteDefinition GetFirstFrameDefinition(
             tk2dSpriteAnimationClip clip)
         {
             if (clip == null ||
@@ -733,9 +631,11 @@ namespace HKMP.List.UI
                 return null;
             }
 
-            tk2dSpriteAnimationFrame frame =
-                clip.frames[0];
+            return GetFrameDefinition(clip.frames[0]);
+        }
 
+        internal static tk2dSpriteDefinition GetFrameDefinition(tk2dSpriteAnimationFrame frame)
+        {
             if (frame == null ||
                 frame.spriteCollection == null ||
                 frame.spriteCollection.spriteDefinitions == null ||
@@ -756,156 +656,6 @@ namespace HKMP.List.UI
             return
                 frame.spriteCollection
                     .spriteDefinitions[spriteId];
-        }
-
-        private static bool TryGetTextureRect(
-            tk2dSpriteDefinition definition,
-            Texture2D texture,
-            out Rect rect)
-        {
-            rect =
-                new Rect();
-
-            if (definition == null ||
-                texture == null ||
-                texture.width <= 0 ||
-                texture.height <= 0 ||
-                definition.uvs == null ||
-                definition.uvs.Length == 0)
-            {
-                return false;
-            }
-
-            float minX = 1f;
-            float maxX = 0f;
-            float minY = 1f;
-            float maxY = 0f;
-
-            foreach (Vector2 uv in definition.uvs)
-            {
-                minX =
-                    Mathf.Min(
-                        minX,
-                        uv.x);
-
-                maxX =
-                    Mathf.Max(
-                        maxX,
-                        uv.x);
-
-                minY =
-                    Mathf.Min(
-                        minY,
-                        uv.y);
-
-                maxY =
-                    Mathf.Max(
-                        maxY,
-                        uv.y);
-            }
-
-            minX =
-                Mathf.Clamp01(
-                    minX);
-
-            maxX =
-                Mathf.Clamp01(
-                    maxX);
-
-            minY =
-                Mathf.Clamp01(
-                    minY);
-
-            maxY =
-                Mathf.Clamp01(
-                    maxY);
-
-            if (maxX <= minX ||
-                maxY <= minY)
-            {
-                return false;
-            }
-
-            int x =
-                Mathf.Clamp(
-                    Mathf.FloorToInt(
-                        minX *
-                        texture.width),
-                    0,
-                    texture.width - 1);
-
-            int y =
-                Mathf.Clamp(
-                    Mathf.FloorToInt(
-                        minY *
-                        texture.height),
-                    0,
-                    texture.height - 1);
-
-            int right =
-                Mathf.Clamp(
-                    Mathf.CeilToInt(
-                        maxX *
-                        texture.width),
-                    x + 1,
-                    texture.width);
-
-            int top =
-                Mathf.Clamp(
-                    Mathf.CeilToInt(
-                        maxY *
-                        texture.height),
-                    y + 1,
-                    texture.height);
-
-            rect =
-                new Rect(
-                    x,
-                    y,
-                    right - x,
-                    top - y);
-
-            return
-                rect.width > 0f &&
-                rect.height > 0f;
-        }
-
-        private static Sprite CreateFullTextureSprite(
-            Texture2D texture,
-            string key)
-        {
-            if (texture == null ||
-                texture.width <= 0 ||
-                texture.height <= 0)
-            {
-                return null;
-            }
-
-            try
-            {
-                Sprite sprite =
-                    Sprite.Create(
-                        texture,
-                        new Rect(
-                            0f,
-                            0f,
-                            texture.width,
-                            texture.height),
-                        new Vector2(
-                            0.5f,
-                            0.5f),
-                        64f);
-
-                sprite.name =
-                    "HKMP.List.Skin.Full." +
-                    key;
-
-                return sprite;
-            }
-            catch
-            {
-                return null;
-            }
         }
     }
 }

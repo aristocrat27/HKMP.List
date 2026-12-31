@@ -11,7 +11,8 @@ internal sealed class Protection
         "NonCityElevators","SmallCityElevators","LargeCityElevators"
     };
     public bool AllowPersonal = true;
-    public int Mask = 2047;
+    internal const int DefaultMask = 2047 & ~1;
+    public int Mask = DefaultMask;
     public int LeniencyMs = 200;
 
     internal bool Matches(Protection other) => AllowPersonal == other.AllowPersonal &&
@@ -21,10 +22,12 @@ internal sealed class Protection
 internal sealed class HuntRules
 {
     public bool Bench, AutoTriggerBoss, IntangibleGates, RetainBosses, LeversThroughWalls;
+    public bool LockAfterBossHit = true;
+    internal bool TrackBossHits => IntangibleGates && LockAfterBossHit;
 
     internal bool Matches(HuntRules other) => Bench == other.Bench && AutoTriggerBoss == other.AutoTriggerBoss &&
         IntangibleGates == other.IntangibleGates && RetainBosses == other.RetainBosses &&
-        LeversThroughWalls == other.LeversThroughWalls;
+        LeversThroughWalls == other.LeversThroughWalls && LockAfterBossHit == other.LockAfterBossHit;
 }
 
 internal sealed class IntegrationRules

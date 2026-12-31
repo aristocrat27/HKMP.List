@@ -133,6 +133,7 @@ namespace HKMP.List.Server
                     HasTeamSkin = record.HasTeamSkin,
                     TeamSkinId = record.TeamSkinId,
                     IsSkinLocked = record.HasTeamSkin && record.IsSkinLocked,
+                    LeaderCanEditSkin = record.LeaderCanEditSkin,
                     SkinUpdatedAtUtcTicks = record.SkinUpdatedAtUtcTicks
                 });
             }
@@ -207,6 +208,26 @@ namespace HKMP.List.Server
                     return true;
 
                 RestoreRecordsLocked(previous);
+                return false;
+            }
+        }
+
+        internal bool LeaderCanEditSkin(Team team)
+        {
+            lock (_gate)
+                return _records.TryGetValue(team,out var record) && record.LeaderCanEditSkin;
+        }
+
+        internal bool TrySetLeaderSkinPermission(Team team,bool allowed)
+        {
+            if (!TeamSettingsData.IsPlayableTeam(team)) return false;
+            lock (_gate)
+            {
+                var record = GetOrCreateLocked(team);
+                bool previous = record.LeaderCanEditSkin;
+                record.LeaderCanEditSkin = allowed;
+                if (SaveLocked()) return true;
+                record.LeaderCanEditSkin = previous;
                 return false;
             }
         }
@@ -470,6 +491,7 @@ namespace HKMP.List.Server
             public bool HasTeamSkin { get; set; }
             public byte TeamSkinId { get; set; }
             public bool IsSkinLocked { get; set; }
+            public bool LeaderCanEditSkin { get; set; } = true;
             public long SkinUpdatedAtUtcTicks { get; set; }
 
             public TeamRecord Clone()
@@ -482,6 +504,7 @@ namespace HKMP.List.Server
                     HasTeamSkin = HasTeamSkin,
                     TeamSkinId = TeamSkinId,
                     IsSkinLocked = IsSkinLocked && HasTeamSkin,
+                    LeaderCanEditSkin = LeaderCanEditSkin,
                     SkinUpdatedAtUtcTicks = SkinUpdatedAtUtcTicks
                 };
             }

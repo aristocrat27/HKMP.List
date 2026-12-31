@@ -132,9 +132,7 @@ namespace HKMP.List.UI
                 bool canManageLeaders = connected && teamsEnabled &&
                     (canManageAllLeaders || localLeaderCanManageTeam);
                 bool canManageAppearance = connected && skinsEnabled &&
-                    (state.IsHost ||
-                     (state.IsAuthorized && permissions != null && permissions.CanManageTeamLeaders) ||
-                     localLeaderCanManageTeam);
+                    (canManageAllLeaders || localLeaderCanManageTeam && entry.LeaderCanEditSkin);
 
                 bool canDeleteTeam = connected && canManageAllLeaders &&
                     ListMoreTeamsBridge.IsCustomTeam((int)team);
@@ -144,6 +142,7 @@ namespace HKMP.List.UI
                     entry,
                     teamPlayers,
                     canManageAppearance,
+                    canManageAllLeaders,
                     canManageLeaders,
                     canDeleteTeam);
             }
@@ -276,6 +275,7 @@ namespace HKMP.List.UI
             TeamSettingsEntryData entry,
             List<ListPlayerView> teamPlayers,
             bool canManageAppearance,
+            bool canManageAllLeaders,
             bool canManageLeaders,
             bool canDeleteTeam)
         {
@@ -355,6 +355,9 @@ namespace HKMP.List.UI
             if (canManageAppearance)
             {
                 CreateAppearanceControls(card.transform, entry);
+                if (canManageAllLeaders)
+                    Chrome.Setting(card.transform,T("Leader can manage team skin"),entry.LeaderCanEditSkin,true,
+                        ()=>_addon.SetLeaderSkinPermission(team,!entry.LeaderCanEditSkin));
             }
             else if (canManageLeaders && teamPlayers.Count == 0)
             {
@@ -685,8 +688,9 @@ namespace HKMP.List.UI
             return ListMoreTeamsBridge.GetTeamName(team);
         }
 
-        private static Color TeamColor(Team team)
+        internal static Color TeamColor(Team team)
         {
+            if (team == Team.None) return Chrome.Ink;
             Color fallback;
             switch (team)
             {

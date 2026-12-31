@@ -22,6 +22,8 @@ internal sealed class SkinPackService : IDisposable
     private int index;
     private readonly Queue<KeyValuePair<byte,string>> missing = new();
     private bool checkedJournal;
+    private bool previewsStarted;
+    private float retryPreviews;
     private string failure;
     private enum Phase { Idle, Reading, Review, Installing, Applying, Restoring, Reverting }
     private Phase phase;
@@ -41,6 +43,11 @@ internal sealed class SkinPackService : IDisposable
     }
 
     internal static byte[] Catalog() => Map().Keys.Cast<byte>().OrderBy(id => id).Prepend((byte)0).ToArray();
+
+    internal void RefreshPreviews()
+    {
+        SkinThumbnails.Preload(pack.Work,Catalog(),true);
+    }
 
     internal void Start()
     {
@@ -119,6 +126,16 @@ internal sealed class SkinPackService : IDisposable
                 pack ??= new SkinPackReader(Root);
                 if (File.Exists(pack.Journal)) Restore("Recovered");
             }
+            if (!previewsStarted && Time.unscaledTime>=retryPreviews)
+            {
+                try
+                {
+                    SkinThumbnails.Preload(pack.Work,Catalog());
+                    previewsStarted=true;
+                }
+                catch (Exception) { retryPreviews=Time.unscaledTime+1f; }
+            }
+            SkinThumbnails.Pump(addon.Api);
             if (!Busy || worker != null && !worker.IsCompleted) return;
             if (worker != null)
             {
@@ -148,7 +165,7 @@ internal sealed class SkinPackService : IDisposable
             {
                 index = 0;
                 phase = phase == Phase.Restoring ? Phase.Reverting : Phase.Applying;
-                ListSkinPreviewProvider.ClearCache();
+                ListSkinPreviewProvider.ClearSourceTextures();
             }
             if (phase == Phase.Applying && missing.Count > 0)
             {
@@ -164,7 +181,7 @@ internal sealed class SkinPackService : IDisposable
                 Reload(c.Id, pack.Target(c), addon);
                 return;
             }
-            ListSkinPreviewProvider.ClearCache();
+            previewsStarted=false;
             bool unchanged = phase == Phase.Applying && pack.Changes.Count == 0 && !File.Exists(pack.Journal);
             if (!unchanged) File.Delete(pack.Journal);
             Finish(phase == Phase.Reverting ? failure : unchanged
@@ -218,6 +235,7 @@ internal sealed class SkinPackService : IDisposable
             }
             else map.Remove(id);
             addon.RefreshSkins();
+            if (knight) SkinThumbnails.Prepare(addon.Api,id);
         }
         catch
         {

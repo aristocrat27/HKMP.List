@@ -1,14 +1,8 @@
-// SPDX-FileCopyrightText: 2024 Korz
-// SPDX-License-Identifier: MIT
-//
-// Warrior Dream and Mantis Lords encounter triggers adapted from TheHuntIsOn:
-// https://github.com/dplochcoder/TheHuntIsOn/blob/cd95d21ff61629e540f0ea371bf3c85e8b580468/Modules/AutoTriggerBossModule.cs
-// The bench states, selected boss names and gate component setup also follow these modules:
-// https://github.com/dplochcoder/TheHuntIsOn/blob/cd95d21ff61629e540f0ea371bf3c85e8b580468/Modules/HealthModules/BenchModule.cs
-// https://github.com/dplochcoder/TheHuntIsOn/blob/cd95d21ff61629e540f0ea371bf3c85e8b580468/Modules/BossModule.cs
-// https://github.com/dplochcoder/TheHuntIsOn/blob/cd95d21ff61629e540f0ea371bf3c85e8b580468/Modules/IntangibleGatesModule.cs
-// HKMP.List applies these rules per session and restores the encounter transitions on disable.
-// See Credits in the root README.md for the original notice and license.
+/* SPDX-FileCopyrightText: 2024 Korz
+ * SPDX-License-Identifier: MIT
+ * Encounter triggers, bench states, boss names and gate setup adapted from TheHuntIsOn.
+ * See Credits in README.md for the original notice and license.
+ */
 
 using System;
 using System.Collections.Generic;
@@ -28,6 +22,7 @@ internal sealed class HuntRuntime : IDisposable
     private PlayMakerFSM challenge;
     private bool triggered;
     private GatePass pass;
+    private bool hitBoss;
     private readonly List<Action> restore = new();
 
     internal void Sync(HuntRules next)
@@ -37,15 +32,22 @@ internal sealed class HuntRuntime : IDisposable
         rules = next;
         bool watched = previous.Bench || previous.AutoTriggerBoss;
         bool watch = rules.Bench || rules.AutoTriggerBoss;
-        if (!watched && watch)
+        if (!watched && watch) On.HutongGames.PlayMaker.FsmState.OnEnter += Enter;
+        if (watched && !watch) On.HutongGames.PlayMaker.FsmState.OnEnter -= Enter;
+        bool wasWatchingScene = watched || previous.TrackBossHits;
+        bool watchScene = watch || rules.TrackBossHits;
+        if (!wasWatchingScene && watchScene) ModHooks.SceneChanged += Scene;
+        if (wasWatchingScene && !watchScene) ModHooks.SceneChanged -= Scene;
+        if (!previous.TrackBossHits && rules.TrackBossHits)
         {
-            ModHooks.SceneChanged += Scene;
-            On.HutongGames.PlayMaker.FsmState.OnEnter += Enter;
+            On.HealthManager.TakeDamage += BossDamage;
+            On.SpellFluke.DoDamage += FlukeDamage;
         }
-        if (watched && !watch)
+        if (previous.TrackBossHits && !rules.TrackBossHits)
         {
-            ModHooks.SceneChanged -= Scene;
-            On.HutongGames.PlayMaker.FsmState.OnEnter -= Enter;
+            On.HealthManager.TakeDamage -= BossDamage;
+            On.SpellFluke.DoDamage -= FlukeDamage;
+            hitBoss = false;
         }
         if (!previous.Bench && rules.Bench)
         {
@@ -68,16 +70,61 @@ internal sealed class HuntRuntime : IDisposable
         if (previous.RetainBosses && !rules.RetainBosses) On.HealthManager.Die -= Death;
         if (!previous.LeversThroughWalls && rules.LeversThroughWalls) LeverTest.OnEnter += CheckLever;
         if (previous.LeversThroughWalls && !rules.LeversThroughWalls) LeverTest.OnEnter -= CheckLever;
-        if (!rules.IntangibleGates) RemovePass();
-        Pump();
+        if (rules.IntangibleGates) Pump();
+        else RemovePass();
     }
 
     internal void Pump()
     {
         if (!rules.IntangibleGates) return;
         var hero = HeroController.instance;
-        if (pass != null && (hero == null || pass.gameObject != hero.gameObject)) RemovePass();
-        if (hero != null && pass == null) pass = hero.gameObject.AddComponent<GatePass>();
+        if (!hero || hero.cState == null || hero.cState.dead)
+        {
+            hitBoss = false;
+            RemovePass();
+            return;
+        }
+        if (hitBoss) return;
+        if (pass != null && pass.gameObject != hero.gameObject) RemovePass();
+        if (pass == null) pass = hero.gameObject.AddComponent<GatePass>();
+    }
+
+    private static bool LocalAttack(GameObject source, AttackTypes type)
+    {
+        var hero = HeroController.instance;
+        if (!source || !hero || hero.cState == null || hero.cState.dead || hero.cState.transitioning) return false;
+        if (source.transform.IsChildOf(hero.transform)) return true;
+        return (type is AttackTypes.Spell or AttackTypes.NailBeam) &&
+            source.layer == (int)GlobalEnums.PhysLayers.HERO_ATTACK && !source.GetComponent<DamageHero>();
+    }
+
+    private void BossDamage(On.HealthManager.orig_TakeDamage orig, HealthManager enemy, HitInstance hit)
+    {
+        bool track = !hitBoss && enemy && !enemy.isDead && hit.DamageDealt > 0 &&
+            (enemy.damageOverride || Mathf.RoundToInt(hit.DamageDealt*hit.Multiplier) > 0) &&
+            LocalAttack(hit.Source,hit.AttackType) && IsBoss(enemy);
+        int hp = track ? enemy.hp : 0;
+        orig(enemy,hit);
+        if (track) CheckHit(enemy,hp);
+    }
+
+    private void FlukeDamage(On.SpellFluke.orig_DoDamage orig, SpellFluke fluke, GameObject target, int depth, bool burst)
+    {
+        var enemy = !hitBoss && fluke && target && LocalAttack(fluke.gameObject,AttackTypes.Spell)
+            ? target.GetComponent<HealthManager>() : null;
+        bool track = enemy && !enemy.isDead && (!enemy.IsInvincible || target.tag == "Spell Vulnerable") && IsBoss(enemy);
+        int hp = track ? enemy.hp : 0;
+        orig(fluke,target,depth,burst);
+        if (track) CheckHit(enemy,hp);
+    }
+
+    private void CheckHit(HealthManager enemy,int previousHp)
+    {
+        if (!rules.TrackBossHits || hitBoss || !enemy) return;
+        bool retained = rules.RetainBosses && previousHp == 1 && enemy.hp == 1;
+        if (!retained && enemy.hp >= previousHp) return;
+        hitBoss = true;
+        RemovePass();
     }
 
     private void RemovePass()
@@ -90,6 +137,7 @@ internal sealed class HuntRuntime : IDisposable
 
     private void Scene(string name)
     {
+        hitBoss = false;
         bench = null;
         RestoreChallenges();
     }
@@ -117,8 +165,6 @@ internal sealed class HuntRuntime : IDisposable
 
     private static void CheckLever(LeverTest.orig_OnEnter orig,HutongGames.PlayMaker.Actions.BoolTest test)
     {
-        // The nail or Nail Art already touched the switch. Skip only the separate hero proximity
-        // check, leaving the attack type, activation and progression checks to the original FSM.
         if (LeverRangeCheck(test.Fsm?.Name,test.State?.Name,test.boolVariable?.Name,test.isFalse?.Name))
         {
             test.Finish();
@@ -216,10 +262,12 @@ internal sealed class HuntRuntime : IDisposable
             name != "Ghost Warrior NPC" && name.StartsWith("Ghost Warrior ",StringComparison.Ordinal);
     }
 
+    private static bool IsBoss(HealthManager enemy) =>
+        IsBoss(enemy.name, HkmpBridge.Get(enemy,"unlockBossScene") is BossScene boss && boss != null);
+
     private static void Death(On.HealthManager.orig_Die orig, HealthManager enemy, float? direction, AttackTypes attack, bool ignore)
     {
-        if (enemy != null && !enemy.isDead && enemy.hp <= 0 &&
-            IsBoss(enemy.name, HkmpBridge.Get(enemy,"unlockBossScene") is BossScene boss && boss != null))
+        if (enemy != null && !enemy.isDead && enemy.hp <= 0 && IsBoss(enemy))
         {
             enemy.hp = 1;
             return;

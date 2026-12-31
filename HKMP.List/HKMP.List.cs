@@ -33,6 +33,10 @@ namespace HKMP.List
         public KeyCode ToggleKey = KeyCode.F7;
         public KeyCode SwapKey = KeyCode.V;
         public TrailStyle Trail = new();
+        public HashSet<string> HiddenTrails = new(StringComparer.OrdinalIgnoreCase);
+
+        internal static string TrailKey(ListPlayerView player) =>
+            string.IsNullOrEmpty(player.AuthorizationFingerprint) ? player.SkinOverrideKey : player.AuthorizationFingerprint;
 
         public float WindowX = 0f;
         public float WindowY = 0f;
@@ -70,6 +74,9 @@ namespace HKMP.List
 
             SettingsSchemaVersion = Math.Max(2, SettingsSchemaVersion);
             if (Trail?.Valid != true) Trail = new TrailStyle();
+            HiddenTrails = HiddenTrails == null ? new(StringComparer.OrdinalIgnoreCase)
+                : new(HiddenTrails, StringComparer.OrdinalIgnoreCase);
+            HiddenTrails.RemoveWhere(key => string.IsNullOrWhiteSpace(key) || key.Length > 256);
             if (SwapKey == KeyCode.None || !Enum.IsDefined(typeof(KeyCode),SwapKey)) SwapKey = KeyCode.V;
             if (!Enum.IsDefined(typeof(ListSkinPreviewMode), SkinPreviewMode)) SkinPreviewMode = ListSkinPreviewMode.Side;
             if (float.IsNaN(WindowWidth) || float.IsInfinity(WindowWidth)) WindowWidth = 1000;
@@ -222,8 +229,9 @@ namespace HKMP.List
         }
     }
 
-    public sealed class ListMod :
+    public sealed partial class ListMod :
         Mod,
+        ICustomMenuMod,
         IGlobalSettings<ListGlobalSettings>
     {
         public static ListMod Instance { get; private set; }
@@ -257,6 +265,7 @@ namespace HKMP.List
         public void OnLoadGlobal(
             ListGlobalSettings settings)
         {
+            ReleaseKeyMenu();
             GlobalSettings =
                 settings ??
                 new ListGlobalSettings();

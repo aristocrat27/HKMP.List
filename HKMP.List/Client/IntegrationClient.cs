@@ -34,6 +34,7 @@ public sealed partial class ListClientAddon
     private readonly Queue<(C kind, IntegrationPart part)> outgoing = new();
     private bool _needSnapshot = true;
     private float nextSend, requested, check;
+    private float nextMonitorInit;
 
     private void QueueFrame(S kind, IntegrationPart frame)
     {
@@ -73,6 +74,8 @@ public sealed partial class ListClientAddon
         try
         {
             Hosting.Pump();
+            if (Time.realtimeSinceStartup >= nextMonitorInit)
+                nextMonitorInit = Monitor.Available() ? float.PositiveInfinity : Time.realtimeSinceStartup + 5;
             if (!IsConnected) return;
             float now = Time.realtimeSinceStartup;
             if (incoming.Count != 0)
@@ -135,7 +138,7 @@ public sealed partial class ListClientAddon
                 Changed++;
             }
             else if (m.Spell != null) Fun.RemoteSpell(this,m.Actor,m.Spell);
-            else Fun.Style(m.Actor,m.Trail);
+            else if (Fun.Style(m.Actor,m.Trail)) Changed++;
         }
         else if (kind == S.IntegrationResult)
         {

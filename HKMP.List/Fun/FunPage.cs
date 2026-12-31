@@ -98,6 +98,47 @@ public sealed partial class ListUiController
         _height += 40;
     }
 
+    private void MyTrailSwitch() => Switch(T("My trail"),Pref.Trail.Enabled,()=>
+    {
+        Pref.Trail.Enabled = !Pref.Trail.Enabled;
+        _addon.TrailChanged();
+    });
+
+    private static readonly int[] TrailPalette =
+    {
+        0xFFFFFF, 0x383847, 0xFF5366, 0xFF9E48, 0xFFDF59, 0x9AF15B,
+        0x35E4AE, 0x83DEFF, 0x458AFF, 0x925BFF, 0xD784FF, 0xFF70BC
+    };
+
+    private void ColorSlider(string channel,int shift,Color tint,TrailStyle style,Action<int> select)
+    {
+        int initial = (style.Rgb >> shift) & 255;
+        Box(F.CreateText(_body,"Channel",channel,14,tint),17,_height,24,32);
+        var number = F.CreateText(_body,"Value",initial.ToString(),14,Chrome.Ink,TextAnchor.MiddleRight);
+        Box(number,-17,_height,36,32);
+        var area = F.CreateImage(_body,"ChannelSlider",Color.clear,true);
+        Box(area,49,_height,_body.rect.width-113,32);
+        var track = F.CreateImage(area.transform,"Track",new Color(tint.r,tint.g,tint.b,.45f));
+        Chrome.Round(track,3);
+        Fill(track.rectTransform,0,13,0,13);
+        var thumb = F.CreateImage(area.transform,"Thumb",tint,true);
+        Chrome.Round(thumb,8);
+        thumb.rectTransform.sizeDelta = new Vector2(16,-16);
+        var slider = area.gameObject.AddComponent<Slider>();
+        slider.targetGraphic = thumb;
+        slider.handleRect = thumb.rectTransform;
+        slider.wholeNumbers = true;
+        slider.maxValue = 255;
+        slider.value = initial;
+        slider.onValueChanged.AddListener(value=>
+        {
+            int n = (int)value;
+            number.text = n.ToString();
+            select((style.Rgb & ~(255 << shift)) | (n << shift));
+        });
+        _height += 32;
+    }
+
     private void TrailPage()
     {
         var rules = CurrentFun;
@@ -105,10 +146,13 @@ public sealed partial class ListUiController
         if (FunHost) Rule("Allow player trails",rules.Trails,r=>r.Trails=!r.Trails);
         else if (!rules.Trails) Caption(T("Trails are disabled by the host."));
         var style = Pref.Trail;
+        Action<Color> updatePreview = null;
         void Change(Action update) { update(); _addon.TrailChanged(); }
         SettingsGroup(() =>
         {
-            Switch(T("My trail"),style.Enabled,()=>Change(()=>style.Enabled=!style.Enabled));
+            MyTrailSwitch();
+            Option(T("Trail layer"),style.Behind ? T("Behind character") : T("In front of character"),
+                ()=>Change(()=>style.Behind=!style.Behind));
             Box(F.CreateText(_body,"Color",T("Color"),14,Chrome.Ink),17,_height,105,40);
             var swatch = F.CreateImage(_body,"Swatch",FunRuntime.Tint(style.Rgb));
             Chrome.Round(swatch,8);
@@ -116,19 +160,43 @@ public sealed partial class ListUiController
             var input = F.CreateInputField(_body,"Hex",style.Rgb.ToString("X6"),"RRGGBB",15,null);
             input.lineType = InputField.LineType.SingleLine;
             input.characterLimit = 7;
+            void SelectColor(int rgb)
+            {
+                _notice = null;
+                if (style.Rgb != rgb) Change(()=>style.Rgb=rgb);
+                swatch.color = FunRuntime.Tint(rgb);
+                updatePreview?.Invoke(swatch.color);
+                input.text = rgb.ToString("X6");
+            }
             input.onEndEdit.AddListener(value=>Act(()=>
             {
                 var hex=value.Trim().TrimStart('#');
                 if (hex.Length != 6 || !int.TryParse(hex,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out int rgb))
                     throw new InvalidOperationException(T("Use six hex digits"));
-                _notice=null;
-                Change(()=>style.Rgb=rgb);
+                SelectColor(rgb);
             }));
             Box(input,-17,_height+4,120,32);
             _height += 42;
+            float pitch = (_body.rect.width-28)/TrailPalette.Length;
+            for (int i=0; i<TrailPalette.Length; i++)
+            {
+                int rgb = TrailPalette[i];
+                var button = F.CreateButton(_body,"Preset","",()=>Act(()=>SelectColor(rgb)));
+                Box(button,14+i*pitch,_height,pitch,34);
+                Chrome.Style(button,quiet:true);
+                var chip = F.CreateImage(button.transform,"Color",FunRuntime.Tint(rgb));
+                Chrome.Round(chip,7);
+                Fill(chip.rectTransform,3,5,3,5);
+            }
+            _height += 38;
+            ColorSlider("R",16,FunRuntime.Tint(0xFF7878),style,SelectColor);
+            ColorSlider("G",8,FunRuntime.Tint(0x74E6A3),style,SelectColor);
+            ColorSlider("B",0,FunRuntime.Tint(0x83BDFF),style,SelectColor);
             Stepper("Length",style.Length,5,200,5,style.Length*10+" "+T("ms"),n=>Change(()=>style.Length=n));
             Stepper("Width",style.Width,2,120,2,(style.Width/100f).ToString("0.00"),n=>Change(()=>style.Width=n));
+            Stepper("Roundness",style.Roundness,0,12,1,style.Roundness.ToString(),n=>Change(()=>style.Roundness=n));
         });
+        updatePreview=TrailAnchorEditor(style);
         Row((T("Defaults"),()=>Change(()=>Pref.Trail=new TrailStyle())));
     }
 }

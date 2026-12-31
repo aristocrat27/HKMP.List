@@ -7,10 +7,24 @@
 
 An in-game menu for players, skins, teams and server rules in Hollow Knight Multiplayer.
 
-<p align="center">
-  <a href="docs/screenshots/skins.png"><img src="docs/screenshots/skins.png" width="49%" alt="Skin gallery with numbered previews and the selected skin"></a>
-  <a href="docs/screenshots/server.png"><img src="docs/screenshots/server.png" width="49%" alt="Server rules for PvP, map icons, teams, skins and parries"></a>
-</p>
+Requires HKMP and Satchel. Use the same version of HKMP.List on the host and all clients.
+
+<details>
+<summary>Screenshots</summary>
+
+| Skins | Event settings |
+| :---: | :---: |
+| [![Skin gallery with numbered previews and page controls](docs/screenshots/skins.png)](docs/screenshots/skins.png) | [![Arena gates that lock after a player's first hit against a boss](docs/screenshots/events.png)](docs/screenshots/events.png) |
+| **Players** | **Server** |
+| [![Player search, sorting and inline notes](docs/screenshots/players.png)](docs/screenshots/players.png) | [![Server rules for PvP, map icons, teams, skins and parries](docs/screenshots/server.png)](docs/screenshots/server.png) |
+| **Fun features** | **Protection** |
+| [![Spell switching, parries and pogo height](docs/screenshots/fun.png)](docs/screenshots/fun.png) | [![Invincibility conditions and extra protection time](docs/screenshots/protection.png)](docs/screenshots/protection.png) |
+
+**Player trail**
+
+[![Trail layer, color palette, RGB sliders, length, width, roundness and animation selector](docs/screenshots/trail.png)](docs/screenshots/trail.png)
+
+</details>
 
 ## Features
 
@@ -18,17 +32,23 @@ An in-game menu for players, skins, teams and server rules in Hollow Knight Mult
 | --- | --- |
 | **Players** | Online players, IDs, teams and skins. Search by name, ID or team. Sort by ID or team. Player profiles with private and shared notes. |
 | **Skins** | [Skin pack](https://drive.google.com/file/d/1dQDtsAniA12knZOt2vaiSQZopbN9mw3s/view) download, validation, ID conflict handling and backups. Side and bench previews. In-game selection and local overrides saved across sessions. |
-| **Teams** | Rosters, transfers, team leaders and locked team skins. Restrictions on joining, switching and leaving teams. |
+| **Teams** | Rosters, transfers, team leaders and locked team skins. Hosts and team administrators can allow each leader to manage the team's skin. Restrictions on joining, switching and leaving teams. |
 | **Server** | PvP, contact damage, parries, names, teams, skins and map icons. Separate damage values for nail attacks, Nail Arts, spells and charms. Offline configuration and resets. |
 | **Access & bans** | Administrator roles and permissions. Direct changes or proposals for host approval. Kick, ban and unban. Authorization keys, shared notes and identity transfer. |
 | **Protection** | Personal and server-wide profiles, 11 invincibility conditions and an adjustable grace period. Requires [InvincibilityMonitor](https://github.com/flibber-hk/HollowKnight.InvincibilityMonitor). |
-| **Player trail** | Server permission, personal toggle, color, width and duration. |
+| **Player trail** | Server permission, personal toggle, front or back layer, color presets, RGB sliders, HEX input, width, duration and roundness. Hide another player's trail locally from their profile. |
+
+Drag the marker on the skin preview to choose where your trail starts. Place it inside the silhouette or beside it. **Behind character** hides the part covered by your character. The marker follows the chosen detail across animation frames. When a pose hides that detail, the tracker estimates its position from the frame bounds.
+
+With a save loaded, open the arrow above the character to browse pages of animations. Pause or use the lower arrows to inspect individual frames. **Edit point** returns to the starting pose. **Roundness** smooths bends along the whole trail, from the original path at 0 to the widest curves at 12.
+
+List prepares both skin previews during installation and saves them by skin ID across sessions. Use **Refresh previews** to rebuild them after replacing a skin. Clear the skin ID field in a player profile to remove an override.
 
 ### Event settings
 
 - Bench saves without healing
 - Warrior Dream and Mantis Lords encounters on approach
-- Passage through closed arena gates
+- Passage through closed arena gates. By default, each player loses passage on their first damaging hit against the boss. Turn off **Lock gates after the first hit** for unrestricted passage, especially when bosses are kept alive at 1 HP.
 - Levers and switches through walls within nail or Nail Art reach
 - Boss survival at 1 HP
 
@@ -41,21 +61,11 @@ An in-game menu for players, skins, teams and server rules in Hollow Knight Mult
 - Pogo on surfaces and Glowing Womb flies, with height from 3 to 300 (default 12)
 - Nail pulls toward surfaces and summons
 
-## Gallery
-
-| Players | Player profile |
-| :---: | :---: |
-| [![Player search, sorting and inline notes](docs/screenshots/players.png)](docs/screenshots/players.png) | [![Skin override, private notes and admin notes](docs/screenshots/profile.png)](docs/screenshots/profile.png) |
-| **Event settings** | **Fun features** |
-| [![Bench, boss, gate and lever settings](docs/screenshots/events.png)](docs/screenshots/events.png) | [![Spell switching, parries and pogo height](docs/screenshots/fun.png)](docs/screenshots/fun.png) |
-| **Protection** | **Settings** |
-| [![Invincibility conditions and extra protection time](docs/screenshots/protection.png)](docs/screenshots/protection.png) | [![Key bindings, hosting, language and window settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
-
 ## Controls
 
 | Action | Default | Change in |
 | --- | :---: | --- |
-| Open or close the menu | <kbd>F7</kbd> | Settings → Keyboard |
+| Open or close the menu | <kbd>F7</kbd> | Mods → HKMP.List |
 | Open HKMP chat | <kbd>T</kbd> | Settings → Keyboard |
 | Swap a spell in flight | <kbd>V</kbd> | Fun features → Swap spell · keyboard or mouse |
 

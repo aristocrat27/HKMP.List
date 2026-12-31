@@ -11,7 +11,6 @@ internal sealed class FunRules
     internal const int MinPogoUnits = 3, MaxPogoUnits = 300;
     private const int DefaultPogoUnits = 12;
     public int PogoHeight = 100;
-    // Keep the percentage in existing host files and packets. The original pogo uses world units.
     internal int PogoUnits
     {
         get => (int)Math.Round(PogoHeight * (double)DefaultPogoUnits / 100);
@@ -32,11 +31,16 @@ internal sealed class FunRules
 public sealed class TrailStyle
 {
     public bool Enabled = true;
+    public bool Behind;
     public int Rgb = 0x83DEFF;
     public int Length = 40;
     public int Width = 26;
+    public int Roundness = 4;
+    public int AnchorX, AnchorY = 100;
+    internal const int AnchorLimit = 2000;
     internal bool Valid => Rgb >= 0 && Rgb <= 0xffffff && Length >= 5 && Length <= 200 &&
-        Width >= 2 && Width <= 120;
+        Width >= 2 && Width <= 120 && Roundness >= 0 && Roundness <= 12 &&
+        AnchorX >= -AnchorLimit && AnchorX <= AnchorLimit && AnchorY >= -AnchorLimit && AnchorY <= AnchorLimit;
 }
 
 internal sealed class SpellChange

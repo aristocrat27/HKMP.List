@@ -43,7 +43,6 @@ public sealed partial class ListUiController
         Caption(T("Keyboard"),true);
         SettingsGroup(() =>
         {
-            KeyRow(T("List"),F.GetButtonKeyText(Pref.ToggleKey),reset:KeyCode.F7);
             KeyRow(T("HKMP chat"),F.GetButtonKeyText(HkmpBridge.ChatKey),chat:true,reset:KeyCode.T);
         });
         Caption(T("When loading a save"),true);
@@ -63,8 +62,6 @@ public sealed partial class ListUiController
             (T("Reset List preferences"),()=>_confirmReset=!_confirmReset));
         if (_confirmReset)
             Row((T("Clear key, layout, previews and overrides"),()=>{ResetAllSettings();_confirmReset=false;}));
-        Caption(T("Dependencies"),true);
-        Caption("HKMP.List  "+ListProtocol.Release+"   /   HKMP   /   "+(_addon.Monitor.Available() ? T("InvincibilityMonitor   OK") : Locale.Status(_addon.Monitor.Error)));
         ExtraMenu("HKMP.MoreTeams", MoreTeamsMenu.Entries);
     }
 
@@ -96,7 +93,7 @@ public sealed partial class ListUiController
         if (listening || reset != KeyCode.None)
         {
             var secondary = F.CreateButton(_body,"ResetKey",listening ? T("Cancel") :
-                T(swap ? "Reset to V" : chat ? "Reset to T" : "Reset to F7"),()=>Act(() =>
+                T(swap ? "Reset to V" : "Reset to T"),()=>Act(() =>
             {
                 if (listening) return;
                 if (swap) SetSwapKey(reset);
@@ -159,7 +156,7 @@ public sealed partial class ListUiController
         Box(portrait,2,0,100,126);
         _skinImages[p.Id] = portrait;
         UpdateSkinPreview(p.Id,GetDisplayedSkinId(p));
-        var name = F.CreateText(_body,"Name",p.Username,25,Chrome.Ink);
+        var name = PlayerName(_body,p,25);
         name.fontStyle = FontStyle.Bold;
         Line(Rect(name),0,38);
         name.rectTransform.offsetMin = new Vector2(118,-38);
@@ -190,13 +187,21 @@ public sealed partial class ListUiController
         });
         if (locked)
             Box(F.CreateText(_body,"Locked",T("Team skin"),17,Subtle),258,_height,144,42);
-        else
-        {
-            var reset = F.CreateButton(_body,"ResetSkin",T("Restore skin"),
-                ()=>Act(()=>OnPlayerSkinIdChanged(p,"",true)),17);
-            Box(reset,258,_height+3,Mathf.Min(144,Mathf.Ceil(reset.GetComponentInChildren<Text>().preferredWidth)+22),36);
-        }
         _height += 64;
+        if (CurrentFun?.Trails == true)
+        {
+            if (IsLocalPlayerRow(p)) MyTrailSwitch();
+            else if (_addon.Fun.HasTrail(p.Id))
+            {
+                var trailKey = ListGlobalSettings.TrailKey(p);
+                bool visible = !Pref.HiddenTrails.Contains(trailKey);
+                Switch(T("Show this player’s trail on my screen"),visible,()=>
+                {
+                    if (visible) Pref.HiddenTrails.Add(trailKey);
+                    else Pref.HiddenTrails.Remove(trailKey);
+                });
+            }
+        }
         var rights = _state.Permissions;
         bool admin = _state.IsHost || _state.IsAuthorized;
         _state.TryGetAdminPlayer(p.Id,out var identity);
@@ -316,51 +321,63 @@ public sealed partial class ListUiController
         {
             previous = F.CreateIconButton(parent,"Previous",Chrome.Glyph("Back"),null);
             next = F.CreateIconButton(parent,"Next",Chrome.Glyph("Next"),null);
-            F.CreateButton(parent,"ClearOverride",T("Clear override"),
-                ()=>Act(()=>_addon.ClearPreferredSkinOverride(Pref.PreferredSkinId)),17);
         });
         var grid = new SkinGrid(_body.rect.width,_reader.viewport.rect.height-_height-BodyPadding,
             idsList.Length,_catalogAnchor);
-        title.text = PageTitle(grid.Page+1,grid.LastPage+1);
-        previous.interactable = grid.Page > 0;
-        next.interactable = grid.Page < grid.LastPage;
-        previous.onClick.AddListener(()=>Act(()=>_catalogAnchor=grid.Start-grid.Capacity));
-        next.onClick.AddListener(()=>Act(()=>_catalogAnchor=grid.Start+grid.Capacity));
-
         var tiles = F.GetRect(F.CreateObject(_body,"Skins"));
         Fill(tiles,0,BodyPadding,0,_height);
         _height += grid.MinHeight;
-        int index = 0;
-        foreach (var id in idsList.Skip(grid.Start).Take(grid.Capacity))
+        int page=grid.Page;
+        var cells=new (Button Button,Text Label,Image Preview)[Math.Min(grid.Capacity,idsList.Length)];
+        for (int index=0;index<cells.Length;index++)
         {
-            var b = F.CreateButton(tiles,"Skin "+id,"#"+id,()=>Act(()=>
+            int slot=index;
+            var button=F.CreateButton(tiles,"SkinSlot "+slot,"",()=>Act(()=>
             {
                 var me = _state?.GetPlayers().FirstOrDefault(IsLocalPlayerRow);
                 if (me?.IsTeamSkinLocked == true || _state?.GetServerSettings()?.AllowSkins == false)
                     throw new InvalidOperationException(T("Locked by server"));
-                _addon.SetPreferredSkinId(id);
+                _addon.SetPreferredSkinId(idsList[page*grid.Capacity+slot]);
                 RebuildPlayers();
             }),16);
-            var label = b.GetComponentInChildren<Text>();
-            label.alignment = TextAnchor.LowerCenter;
-            if (Pref.HasListSkinOverride ? Pref.ListSkinOverrideId == id : Pref.PreferredSkinId == id)
-            {
-                label.color = Accent;
-                Chrome.Style(b,true);
-            }
-            int col = index % grid.Columns, row = index / grid.Columns;
-            index++;
-            var tile = Rect(b);
-            tile.anchorMin = new Vector2((float)col/grid.Columns,1-(row+1f)/grid.Rows);
-            tile.anchorMax = new Vector2((col+1f)/grid.Columns,1-(float)row/grid.Rows);
-            tile.offsetMin = new Vector2(3,6);
-            tile.offsetMax = new Vector2(-3,0);
-            var preview = F.CreateImage(b.transform,"Preview",Color.white);
-            preview.preserveAspect = true;
-            preview.sprite = ListSkinPreviewProvider.GetPreview(_addon.Api,id,_previewMode);
-            preview.enabled = preview.sprite != null;
+            var label=button.GetComponentInChildren<Text>();
+            label.alignment=TextAnchor.LowerCenter;
+            int col=index%grid.Columns, row=index/grid.Columns;
+            var tile=Rect(button);
+            tile.anchorMin=new Vector2((float)col/grid.Columns,1-(row+1f)/grid.Rows);
+            tile.anchorMax=new Vector2((col+1f)/grid.Columns,1-(float)row/grid.Rows);
+            tile.offsetMin=new Vector2(3,6);
+            tile.offsetMax=new Vector2(-3,0);
+            var preview=F.CreateImage(button.transform,"Preview",Color.white);
+            preview.preserveAspect=true;
             Fill(Rect(preview),6,26,6,6);
+            cells[slot]=(button,label,preview);
         }
+
+        void ShowPage(int number)
+        {
+            page=Mathf.Clamp(number,0,grid.LastPage);
+            _catalogAnchor=page*grid.Capacity;
+            title.text=PageTitle(page+1,grid.LastPage+1);
+            previous.interactable=page>0;
+            next.interactable=page<grid.LastPage;
+            byte selected=Pref.HasListSkinOverride ? Pref.ListSkinOverrideId : Pref.PreferredSkinId;
+            for (int i=0;i<cells.Length;i++)
+            {
+                var (button,label,preview)=cells[i];
+                int index=_catalogAnchor+i;
+                button.gameObject.SetActive(index<idsList.Length);
+                if (index>=idsList.Length) continue;
+                byte id=idsList[index];
+                label.text="#"+id;
+                label.color=selected==id ? Accent : Chrome.Ink;
+                Chrome.Style(button,selected==id);
+                SkinThumbnails.Bind(preview,id,_previewMode);
+            }
+        }
+        previous.onClick.AddListener(()=>ShowPage(page-1));
+        next.onClick.AddListener(()=>ShowPage(page+1));
+        ShowPage(page);
     }
 
     private bool ProfileReady()
@@ -539,7 +556,7 @@ public sealed partial class ListUiController
         }));
         var defaults = F.CreateButton(_body,"Defaults",T("Defaults"),()=>Act(()=>change(()=>
         {
-            p.Mask=2047;
+            p.Mask=Protection.DefaultMask;
             p.LeniencyMs=200;
             _notice = null;
         })),14);

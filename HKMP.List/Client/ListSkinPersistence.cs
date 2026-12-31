@@ -55,6 +55,7 @@ namespace HKMP.List.Client
         private bool _restoringBaseSkin;
         private byte? _lastAppliedLocalVisualSkinId;
         private GameObject _lastAppliedLocalVisualPlayer;
+        private float _nextTextureCheck;
         private float _lastSkinSubmitTime = float.NegativeInfinity;
 
         internal event Action<bool, byte, long> SkinPreferenceChanged;
@@ -518,6 +519,7 @@ namespace HKMP.List.Client
 
                 _hasReceivedSkinUpdate = true;
                 _lastObservedSkinId = skinId;
+                _nextTextureCheck = 0f;
 
                 if (_pendingSkinId.HasValue &&
                     _pendingSkinId.Value == skinId)
@@ -751,16 +753,26 @@ namespace HKMP.List.Client
         private bool EnsureLocalPlayerSkinVisual(byte skinId)
         {
             GameObject playerObject = GetLocalPlayerObject();
+            if (!playerObject || !playerObject.activeInHierarchy) return false;
 
             lock (_gate)
             {
-                if (!_disposed &&
-                    playerObject != null &&
-                    _lastAppliedLocalVisualSkinId.HasValue &&
-                    _lastAppliedLocalVisualSkinId.Value == skinId &&
+                if (_disposed) return false;
+                if (_lastAppliedLocalVisualSkinId == skinId &&
                     ReferenceEquals(_lastAppliedLocalVisualPlayer, playerObject))
                 {
-                    return true;
+                    if (Time.unscaledTime < _nextTextureCheck) return true;
+                    _nextTextureCheck = Time.unscaledTime + .5f;
+                    var expected = ListSkinPreviewProvider.GetSkinTexture(_api,skinId);
+                    if (!expected) return false;
+                    var animator = playerObject.GetComponent<tk2dSpriteAnimator>();
+                    var frames = animator ? animator.GetClipByName("Idle")?.frames : null;
+                    if (frames == null || frames.Length == 0) return false;
+                    var definitions = frames[0]?.spriteCollection?.spriteDefinitions;
+                    if (definitions == null || definitions.Length == 0) return false;
+                    var material = definitions[0]?.material;
+                    if (!material) return false;
+                    if (material.mainTexture == expected) return true;
                 }
             }
 
@@ -778,6 +790,7 @@ namespace HKMP.List.Client
                     {
                         _lastAppliedLocalVisualSkinId = skinId;
                         _lastAppliedLocalVisualPlayer = appliedPlayerObject;
+                        _nextTextureCheck = Time.unscaledTime + .25f;
                     }
                 }
             }

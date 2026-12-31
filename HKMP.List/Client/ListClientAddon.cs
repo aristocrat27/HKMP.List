@@ -618,6 +618,16 @@ namespace HKMP.List.Client
             });
         }
 
+        internal void SetLeaderSkinPermission(Hkmp.Game.Team team, bool enabled)
+        {
+            SendTeamManagementAction(new TeamManagementActionData
+            {
+                Action = ListTeamAction.SetLeaderSkinPermission,
+                Team = team,
+                Enabled = enabled
+            });
+        }
+
         public void SetTeamSkinLocked(Hkmp.Game.Team team, bool locked)
         {
             SendTeamManagementAction(new TeamManagementActionData

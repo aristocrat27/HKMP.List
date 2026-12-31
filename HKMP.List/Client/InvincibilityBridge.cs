@@ -33,7 +33,9 @@ internal sealed class InvincibilityBridge : IDisposable
                 throw new InvalidOperationException("InvincibilityMonitor · incompatible / disabled");
             var field = type.GetField("GS");
             delay = condition.GetField("InvincibilityDelay");
-            if (Flags(field.GetValue(null)) == null || delay == null) throw new InvalidOperationException("Invalid InvincibilityMonitor GS");
+            var flags = Flags(field.GetValue(null));
+            if (flags == null || delay == null) throw new InvalidOperationException("Invalid InvincibilityMonitor GS");
+            if (!flags.ContainsKey(Protection.Keys[0])) flags[Protection.Keys[0]] = false;
             settings = field;
             Error = null;
             return true;
@@ -47,7 +49,8 @@ internal sealed class InvincibilityBridge : IDisposable
         var flags = Flags(value);
         int mask = 0;
         for (int i = 0; i < Protection.Keys.Length; i++)
-            if (!flags.TryGetValue(Protection.Keys[i], out var on) || on) mask |= 1 << i;
+            if (flags.TryGetValue(Protection.Keys[i], out var on) ? on : (Protection.DefaultMask & (1 << i)) != 0)
+                mask |= 1 << i;
         return new Protection { Mask = mask, LeniencyMs = (int)Math.Round((float)HkmpBridge.Get(value, "LeniencyTime") * 1000) };
     }
 

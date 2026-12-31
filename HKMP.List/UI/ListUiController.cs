@@ -143,6 +143,7 @@ namespace HKMP.List.UI
             _pack.Dispose();
             RestoreOtherUiSelection();
             _addon?.Shutdown();
+            ListMod.Instance?.ReleaseKeyMenu();
             ListMod.Instance?.Host?.Shutdown();
             Server.ListSkinLockHook.Dispose();
             ListChatKeybindHook.Dispose();
@@ -546,7 +547,7 @@ namespace HKMP.List.UI
             if (playersDirty)
             {
                 UpdateTitle();
-                if (_page == Page.Card) _redraw = true;
+                if (_page == Page.Card || _page == Page.Trails) _redraw = true;
                 if (HasFocusedNoteInput())
                 {
                     lock (_pendingGate)
@@ -592,7 +593,7 @@ namespace HKMP.List.UI
 
         private void HandleToggleKey()
         {
-            if (_capturingKey)
+            if (ListMod.Instance?.UpdatingMenuKey() == true || _capturingKey)
             {
                 return;
             }
@@ -636,7 +637,6 @@ namespace HKMP.List.UI
                 for (var key = KeyCode.Mouse0; key <= KeyCode.Mouse6; key++)
                 {
                     if (!FunRuntime.BindingDown(key)) continue;
-                    // Leave clicks on Cancel and other controls to the UI.
                     if (key == KeyCode.Mouse0 && OverControl()) return KeyCode.None;
                     return key;
                 }
@@ -1613,6 +1613,19 @@ namespace HKMP.List.UI
                 new Vector2(0f, height);
         }
 
+        private static Text PlayerName(Transform parent,ListPlayerView player,int size)
+        {
+            var color = ListTeamSettingsPanel.TeamColor(player.Team);
+            var label = ListUiFactory.CreateText(parent,"Name",player.Username,size,color);
+            if (color.grayscale < .4f)
+            {
+                var outline = label.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(1,1,1,.8f);
+                outline.effectDistance = new Vector2(1,-1);
+            }
+            return label;
+        }
+
         private void CreatePlayerRow(ListPlayerView player, float topOffset)
         {
             bool local = IsLocalPlayerRow(player);
@@ -1633,7 +1646,7 @@ namespace HKMP.List.UI
             Box(skin,12,14,56,56);
             _skinImages[player.Id] = skin;
             UpdateSkinPreview(player.Id,GetDisplayedSkinId(player));
-            var name = ListUiFactory.CreateText(row,"Name",player.Username,20,Chrome.Ink);
+            var name = PlayerName(row,player,20);
             name.fontStyle = FontStyle.Bold;
             Line(Rect(name),6,30,0,.55f);
             name.rectTransform.offsetMin = new Vector2(80,-36);
@@ -2040,17 +2053,7 @@ namespace HKMP.List.UI
                 return;
             }
 
-            image.sprite =
-                ListSkinPreviewProvider.GetPreview(
-                    _addon == null ? null : _addon.Api,
-                    skinId,
-                    _previewMode);
-            if (!image.sprite)
-            {
-                image.sprite = Chrome.Glyph("Skins");
-                image.color = Subtle;
-            }
-            else image.color = Color.white;
+            SkinThumbnails.Bind(image,skinId,_previewMode);
         }
 
         private void OnAdminIdentityNoteChanged(
@@ -2330,8 +2333,6 @@ namespace HKMP.List.UI
             ListMod.GlobalSettings.SkinPreviewMode =
                 mode;
 
-            ListSkinPreviewProvider.ClearCache();
-
             RefreshSettingsVisuals();
 
             RebuildPlayers();
@@ -2366,9 +2367,9 @@ namespace HKMP.List.UI
                 settings.HasListSkinOverride = false;
             }
 
-            settings.ToggleKey = KeyCode.F7;
             settings.SwapKey = KeyCode.V;
             settings.Trail = new TrailStyle();
+            settings.HiddenTrails.Clear();
             _addon?.TrailChanged();
             settings.ResetWindow();
             settings.SkinPreviewMode = ListSkinPreviewMode.Side;
@@ -2382,7 +2383,6 @@ namespace HKMP.List.UI
             _previewMode = ListSkinPreviewMode.Side;
             _capturingKey = false;
 
-            ListSkinPreviewProvider.ClearCache();
             ApplyStoredWindowRect();
 
             RefreshSettingsVisuals();
@@ -2394,12 +2394,12 @@ namespace HKMP.List.UI
 
         private void ReloadSkins()
         {
-            ListSkinPreviewProvider.ClearCache();
+            _pack.RefreshPreviews();
 
             RebuildPlayers();
 
             SetSettingsStatus(
-                T("Skin cache reloaded."));
+                T("Refreshing previews…"));
         }
 
         private void EnsureSettings()

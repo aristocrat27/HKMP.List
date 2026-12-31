@@ -9,7 +9,7 @@ internal sealed partial class FunRuntime
     private readonly RaycastHit2D[] footHits = new RaycastHit2D[32];
     private readonly Collider2D[] summonHits = new Collider2D[32];
     private const float MaxPogoSpeed = 90f;
-    private float nextPogoTime, pogoTargetY, pogoUntil, repeatSpeed;
+    private float nextPogoTime, pogoTargetY;
     private Rigidbody2D pendingPogo;
 
     private void ResetPogo()
@@ -43,8 +43,6 @@ internal sealed partial class FunRuntime
         if (!hitbox) hitbox = hero.GetComponentInChildren<Collider2D>();
         if (!hitbox) return false;
         var bounds = hitbox.bounds;
-        // The November build used a wider, deeper overlap for moving companions.
-        // Keep the short floor cast separate so enabling flies doesn't extend ground reach.
         var probe = new Vector2(Mathf.Max(.4f,bounds.size.x*1.5f),Mathf.Max(.7f,bounds.size.y*.9f));
         var center = new Vector2(bounds.center.x,bounds.min.y-probe.y*.35f);
         int nearby = Physics2D.OverlapBoxNonAlloc(center,probe,0,summonHits);
@@ -73,12 +71,13 @@ internal sealed partial class FunRuntime
             name.StartsWith("Hatchling",StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static float PogoSpeed(float gravity,float height)
+    internal static float PogoSpeed(float gravity,float height,float step=0f)
     {
         if (height <= 0) return 0;
         gravity = Math.Abs(gravity);
         if (gravity < .1f || float.IsNaN(gravity) || float.IsInfinity(gravity)) gravity = 40f;
-        return Mathf.Clamp(Mathf.Sqrt(2f*gravity*height),4f,MaxPogoSpeed);
+        float speed=Mathf.Sqrt(2f*gravity*height)+.5f*gravity*step;
+        return Mathf.Min(speed,MaxPogoSpeed);
     }
 
     private bool TryPogo(HeroController hero,Rigidbody2D body,Collider2D surface,bool summonsOnly=false)
@@ -101,45 +100,29 @@ internal sealed partial class FunRuntime
 
     private void LaunchPogo(HeroController hero,Rigidbody2D body)
     {
-        hero.Bounce();
-        int height = rules.PogoUnits;
-        // The original 3–30 range uses the game's bounce timer and a second fixed-step impulse.
-        // Higher launches need to outlive that timer to reach the requested altitude.
-        bool high = height > 30;
-        if (high) hero.cState.bouncing = false;
-        pogoTargetY = body.position.y + height;
-        pogoUntil = Time.time + height/MaxPogoSpeed + .5f;
-        pendingPogo = body;
-        float speed = PogoSpeed(Physics2D.gravity.y*body.gravityScale,height);
-        repeatSpeed = high ? 0 : Math.Min(70f,speed);
-        body.velocity = new Vector2(body.velocity.x,high ? speed : repeatSpeed);
+        hero.CancelHeroJump();
+        hero.cState.doubleJumping = false;
+        hero.ShroomBounce();
+        pogoTargetY = body.position.y + rules.PogoUnits;
+        ApplyPogoImpulse(body);
         body.WakeUp();
     }
 
     private void ContinuePogo(HeroControllerStates state,Rigidbody2D body)
     {
-        if (pendingPogo != body || !body.simulated || Time.time >= pogoUntil || body.velocity.y <= 0 ||
-            state.onGround || state.shroomBouncing || state.doubleJumping || state.wallJumping || state.casting || pull.Active)
+        if (pendingPogo != body || !body.simulated || body.velocity.y <= 0 || !state.shroomBouncing ||
+            state.onGround || state.doubleJumping || state.wallJumping || state.casting || pull.Active)
         {
             pendingPogo = null;
             return;
         }
-        if (repeatSpeed > 0)
-        {
-            body.velocity = new Vector2(body.velocity.x,repeatSpeed);
-            pendingPogo = null;
-            return;
-        }
-        // A hit can also trigger a vanilla bounce later in the same physics step.
-        state.bouncing = false;
-        if (ApplyPogoImpulse(body) < MaxPogoSpeed) pendingPogo = null;
+        ApplyPogoImpulse(body);
     }
 
-    // Maintain a bounded launch speed only until gravity alone can carry the hero to the target.
-    private float ApplyPogoImpulse(Rigidbody2D body)
+    private void ApplyPogoImpulse(Rigidbody2D body)
     {
-        float speed = PogoSpeed(Physics2D.gravity.y*body.gravityScale,pogoTargetY-body.position.y);
+        float speed = PogoSpeed(Physics2D.gravity.y*body.gravityScale,pogoTargetY-body.position.y,Time.fixedDeltaTime);
         body.velocity = new Vector2(body.velocity.x,speed);
-        return speed;
+        pendingPogo = speed >= MaxPogoSpeed ? body : null;
     }
 }

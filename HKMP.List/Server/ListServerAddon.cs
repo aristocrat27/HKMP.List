@@ -1612,6 +1612,7 @@ namespace HKMP.List.Server
 
                 case ListTeamAction.SetTeamSkin:
                 case ListTeamAction.SetTeamSkinLock:
+                case ListTeamAction.SetLeaderSkinPermission:
                     {
                         if (!TeamSettingsData.IsPlayableTeam(data.Team))
                         {
@@ -1623,11 +1624,13 @@ namespace HKMP.List.Server
                         bool mayManage = IsLocalHostPlayer(sender) ||
                             (IsAdminViewer(sender) && appearancePermissions != null &&
                              appearancePermissions.CanManageTeamLeaders) ||
-                            (_teamStore.IsTeamLeader(sender) && sender.Team == data.Team);
+                            (data.Action != ListTeamAction.SetLeaderSkinPermission &&
+                             sender.Team == data.Team && _teamStore.IsTeamLeader(sender) &&
+                             _teamStore.LeaderCanEditSkin(data.Team));
                         if (!mayManage)
                         {
                             SendAdminResult(sender.Id, false, "TEAM_PERMISSION_DENIED",
-                                "Only the host or this team's leader can change its skin settings.");
+                                "You cannot change this team's skin settings.");
                             return;
                         }
 
@@ -1641,6 +1644,15 @@ namespace HKMP.List.Server
                         if (!_api.ServerManager.ServerSettings.AllowSkins)
                         {
                             SendAdminResult(sender.Id, false, "SKINS_DISABLED", "Skin changes are disabled by the host.");
+                            return;
+                        }
+
+                        if (data.Action == ListTeamAction.SetLeaderSkinPermission)
+                        {
+                            bool saved = _teamStore.TrySetLeaderSkinPermission(data.Team,data.Enabled);
+                            SendAdminResult(sender.Id,saved,saved ? "TEAM_SKIN_PERMISSION_UPDATED" : "TEAM_SETTINGS_SAVE_FAILED",
+                                saved ? "Leader skin permission updated." : "Team skin settings could not be saved.");
+                            if (saved) Synchronize();
                             return;
                         }
 
@@ -2807,6 +2819,7 @@ namespace HKMP.List.Server
                     (entry.HasTeamSkin ? "1" : "0") + ":" +
                     entry.TeamSkinId.ToString() + ":" +
                     (entry.IsSkinLocked ? "1" : "0") + ":" +
+                    (entry.LeaderCanEditSkin ? "1" : "0") + ":" +
                     entry.SkinUpdatedAtUtcTicks.ToString()));
         }
 
